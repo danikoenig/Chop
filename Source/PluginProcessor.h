@@ -1,0 +1,170 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <array>
+#include <atomic>
+#include <memory>
+#include "Slicer.h"
+#include "Effects.h"
+
+namespace ChopIds
+{
+    constexpr int numPads = 16;
+    constexpr int firstNote = 36;   // C1 (Ableton/Bitwig-Zaehlung) = Pad 1
+    inline juce::String ch (int i, const char* what) { return "c" + juce::String (i + 1) + "_" + what; }
+
+    struct DelayPreset { const char* name; int time; float fb, tone, ret; bool pp; };
+    struct RoomPreset  { const char* name; float size, decay, tone, ret; };
+    // Zeit-Index: 0 1/16, 1 1/8, 2 1/8D, 3 1/4, 4 1/4D, 5 1/2, 6 1/8T, 7 1/4T
+    inline const std::array<DelayPreset, 5>& delayPresets()
+    {
+        static const std::array<DelayPreset, 5> p { {
+            { "CLEAN", 2, 30.0f,  0.0f,  -8.0f, false },
+            { "SLAP",  0, 10.0f,  0.6f, -10.0f, false },
+            { "TAPE",  1, 55.0f, -0.35f, -8.0f, false },
+            { "DUB",   4, 75.0f, -0.7f,  -6.0f, true },
+            { "THROW", 3, 95.0f, -0.85f, -4.0f, true } } };
+        return p;
+    }
+    inline const std::array<RoomPreset, 5>& roomPresets()
+    {
+        static const std::array<RoomPreset, 5> p { {
+            { "TIGHT",  0.10f, 0.10f,  0.0f, -16.0f },
+            { "BOOTH",  0.30f, 0.30f,  0.0f, -14.0f },
+            { "STUDIO", 0.50f, 0.50f, -0.3f, -12.0f },
+            { "GARAGE", 0.55f, 0.75f,  0.5f, -12.0f },
+            { "WIDE",   0.85f, 0.60f, -0.5f, -10.0f } } };
+        return p;
+    }
+    inline juce::StringArray delayTimeNames() { return { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1/8T", "1/4T" }; }
+    inline double delayTimeBeats (int i)
+    {
+        static const double b[8] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 1.0 / 3.0, 2.0 / 3.0 };
+        return b[juce::jlimit (0, 7, i)];
+    }
+}
+
+// Unveraenderliche Momentaufnahme von Sample und Slices (wird bei jeder Aenderung ersetzt)
+struct SampleData
+{
+    std::shared_ptr<const juce::AudioBuffer<float>> audio;   // immer stereo
+    double sampleRate = 44100.0;
+    juce::String name, path;
+    std::vector<int> slices;                                  // Startpunkte, aufsteigend, erster = 0
+    std::array<int, ChopIds::numPads> padSlice {};            // Slice je Pad, -1 = leer
+    int length() const { return audio ? audio->getNumSamples() : 0; }
+    int sliceStart (int s) const { return slices[(size_t) s]; }
+    int sliceEnd (int s) const { return s + 1 < (int) slices.size() ? slices[(size_t) s + 1] : length(); }
+};
+
+class ChopProcessor : public juce::AudioProcessor, private juce::Timer
+{
+public:
+    ChopProcessor();
+    ~ChopProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "CHOP"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 4.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    // Sample und Slices (Message-Thread)
+    bool loadFile (const juce::File& f);
+    std::shared_ptr<const SampleData> getData() const;
+    void setSlices (std::vector<int> starts, bool keepPadMap);   // manuelle Marker
+    void assignSliceToPad (int slice, int pad);
+    void reslice();                                               // nach Mode / Sensitivity / Slices / Snap
+    double getLoopBpm() const;
+    double getHostBpm() const { return hostBpm.load(); }
+
+    // Spielen aus der Oberflaeche
+    void triggerPad (int pad, float velocity = 1.0f);
+    void previewSlice (int slice);
+
+    // Export fuer Drag-and-Drop
+    juce::File exportSlice (int slice);
+    juce::File exportMidi();
+
+    // Anzeige
+    std::array<std::atomic<int>, ChopIds::numPads> padHits {};
+    std::atomic<float> outPeakL { 0.0f }, outPeakR { 0.0f };
+    std::atomic<int> dataVersion { 0 };
+
+    // Zustand der Oberflaeche (wird im Projekt gespeichert)
+    int uiBank = 0, uiDelayPreset = 0, uiRoomPreset = 1, uiSelectedPad = 0;
+
+private:
+    void timerCallback() override;
+    void publish (std::shared_ptr<SampleData> d);
+    static juce::File cacheDir();
+
+    struct Voice
+    {
+        bool active = false, stopping = false;
+        int chan = 0, slice = 0, start = 0, end = 0;
+        double pos = 0.0, step = 1.0;
+        float gain = 1.0f, fade = 1.0f, fadeStep = 0.0f;
+        int age = 0;
+    };
+    void startVoice (int chan, int slice, float velocity, const SampleData& d);
+    void renderVoices (const SampleData& d, int offset, int n);
+
+    static constexpr int maxVoices = 32;
+    std::array<Voice, maxVoices> voices;
+
+    // Sample-Austausch zwischen Threads
+    mutable juce::SpinLock dataLock;
+    std::shared_ptr<SampleData> data;               // Message-Thread-Sicht
+    std::shared_ptr<const SampleData> audioData;    // nur Audio-Thread
+    std::vector<std::shared_ptr<const SampleData>> graveyard;
+    juce::SpinLock graveLock;
+    Slicer::Analysis analysis;
+    Slicer::Settings lastSettings;
+    bool haveSettings = false;
+
+    // Pads aus der Oberflaeche
+    juce::SpinLock uiMidiLock;
+    juce::MidiBuffer uiMidi;
+    std::atomic<int> previewRequest { -1 };
+
+    // Mixer und Effekte
+    double sr = 44100.0;
+    juce::AudioBuffer<float> chanBuf, dlyBus, rmBus;
+    std::array<ChopFx::DjFilter, ChopIds::numPads> color;
+    std::array<float, ChopIds::numPads> lastGain {}, lastDly {}, lastRm {};
+    std::array<int, ChopIds::numPads> idle {};
+    ChopFx::TapeDelay delay;
+    ChopFx::Room room;
+    ChopFx::Clipper clipper;
+    float lastDlRet = 0.0f, lastRmRet = 0.0f, lastOut = 1.0f;
+    std::atomic<double> hostBpm { 120.0 };
+
+    juce::AudioFormatManager formats;
+
+    struct ChanParams { std::atomic<float>* color; std::atomic<float>* dly; std::atomic<float>* rm;
+                        std::atomic<float>* gain; std::atomic<float>* vol; std::atomic<float>* grp; };
+    std::array<ChanParams, ChopIds::numPads> cp {};
+    std::atomic<float> *pTrOn, *pTrAtt, *pTrSus, *pDlTime, *pDlFb, *pDlTone, *pDlRet, *pDlPp,
+                       *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pOut,
+                       *pMode, *pSens, *pBars, *pSlices, *pSnap;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopProcessor)
+};

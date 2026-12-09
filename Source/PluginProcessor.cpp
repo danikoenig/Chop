@@ -1,0 +1,648 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+using namespace juce;
+using namespace ChopIds;
+
+//==============================================================================
+AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
+{
+    AudioProcessorValueTreeState::ParameterLayout l;
+    auto pct = [] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; };
+    auto bip = [] (float v, int) { return v > 0.005f ? "+" + String (roundToInt (v * 100.0f)) : String (roundToInt (v * 100.0f)); };
+    auto dbStr = [] (float v, int) { return v <= -59.9f ? String ("-inf dB") : String (v, 1) + " dB"; };
+    auto pid = [] (const String& id) { return ParameterID { id, 1 }; };
+
+    // Slicing
+    l.add (std::make_unique<AudioParameterChoice> (pid ("mode"), "Slice Mode", StringArray { "Transient", "Grid" }, 0));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("sens"), "Sensitivity", NormalisableRange<float> (0.0f, 1.0f), 0.5f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    l.add (std::make_unique<AudioParameterChoice> (pid ("bars"), "Loop Bars", StringArray { "1", "2", "4", "8" }, 2));
+    l.add (std::make_unique<AudioParameterChoice> (pid ("slices"), "Grid Slices", StringArray { "4", "8", "16" }, 2));
+    l.add (std::make_unique<AudioParameterBool> (pid ("snap"), "Snap to Transient", true));
+
+    // Mixer
+    NormalisableRange<float> volRange (-60.0f, 6.0f);
+    volRange.setSkewForCentre (-12.0f);
+    for (int i = 0; i < numPads; ++i)
+    {
+        const String n = "Pad " + String (i + 1) + " ";
+        l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "color")), n + "Color", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (bip)));
+        l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "dly")), n + "Delay Send", NormalisableRange<float> (0.0f, 1.0f), 0.0f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+        l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "rm")), n + "Room Send", NormalisableRange<float> (0.0f, 1.0f), 0.0f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+        l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "gain")), n + "Gain", NormalisableRange<float> (-24.0f, 12.0f), 0.0f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
+        l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "vol")), n + "Fader", volRange, 0.0f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
+        l.add (std::make_unique<AudioParameterChoice> (pid (ch (i, "grp")), n + "Mute Group", StringArray { "Off", "1", "2", "3", "4" }, 0));
+    }
+
+    // Transient
+    l.add (std::make_unique<AudioParameterBool> (pid ("tr_on"), "Transient On", true));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("tr_att"), "Attack", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (bip)));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("tr_sus"), "Sustain", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (bip)));
+    // Delay
+    l.add (std::make_unique<AudioParameterChoice> (pid ("dl_time"), "Delay Time", delayTimeNames(), 2));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("dl_fb"), "Delay Feedback", NormalisableRange<float> (0.0f, 110.0f), 30.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)) + " %"; })));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("dl_tone"), "Delay Tone", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (bip)));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("dl_ret"), "Delay Return", NormalisableRange<float> (-60.0f, 6.0f), -8.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
+    l.add (std::make_unique<AudioParameterBool> (pid ("dl_pp"), "Delay Ping-Pong", false));
+    // Room
+    l.add (std::make_unique<AudioParameterFloat> (pid ("rm_size"), "Room Size", NormalisableRange<float> (0.0f, 1.0f), 0.3f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("rm_decay"), "Room Decay", NormalisableRange<float> (0.0f, 1.0f), 0.3f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                                  { return String (0.15f * std::pow (2.0f / 0.15f, v), 2) + " s"; })));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("rm_tone"), "Room Tone", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (bip)));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("rm_ret"), "Room Return", NormalisableRange<float> (-60.0f, 6.0f), -14.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
+    // Clipper und Ausgang
+    l.add (std::make_unique<AudioParameterBool> (pid ("cl_on"), "Clipper On", true));
+    l.add (std::make_unique<AudioParameterBool> (pid ("cl_hard"), "Clipper Hard", false));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("cl_drive"), "Clipper Drive", NormalisableRange<float> (0.0f, 24.0f), 0.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return "+" + String (v, 1) + " dB"; })));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("out"), "Output", NormalisableRange<float> (-24.0f, 12.0f), 0.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
+    l.add (std::make_unique<AudioParameterChoice> (pid ("theme"), "Theme", StringArray { "Init", "Light Gray", "Dark", "Colorblind" }, 0));
+    return l;
+}
+
+//==============================================================================
+ChopProcessor::ChopProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "CHOP", createLayout())
+{
+    formats.registerBasicFormats();
+    for (auto& h : padHits) h.store (0);
+    for (int i = 0; i < numPads; ++i)
+        cp[(size_t) i] = { apvts.getRawParameterValue (ch (i, "color")), apvts.getRawParameterValue (ch (i, "dly")),
+                           apvts.getRawParameterValue (ch (i, "rm")), apvts.getRawParameterValue (ch (i, "gain")),
+                           apvts.getRawParameterValue (ch (i, "vol")), apvts.getRawParameterValue (ch (i, "grp")) };
+    auto P = [this] (const char* id) { return apvts.getRawParameterValue (id); };
+    pTrOn = P ("tr_on"); pTrAtt = P ("tr_att"); pTrSus = P ("tr_sus");
+    pDlTime = P ("dl_time"); pDlFb = P ("dl_fb"); pDlTone = P ("dl_tone"); pDlRet = P ("dl_ret"); pDlPp = P ("dl_pp");
+    pRmSize = P ("rm_size"); pRmDecay = P ("rm_decay"); pRmTone = P ("rm_tone"); pRmRet = P ("rm_ret");
+    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pOut = P ("out");
+    pMode = P ("mode"); pSens = P ("sens"); pBars = P ("bars"); pSlices = P ("slices"); pSnap = P ("snap");
+    startTimerHz (10);
+}
+
+ChopProcessor::~ChopProcessor() { stopTimer(); }
+
+bool ChopProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    return layouts.getMainOutputChannelSet() == AudioChannelSet::stereo();
+}
+
+void ChopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    sr = sampleRate;
+    chanBuf.setSize (numPads * 2, samplesPerBlock);
+    dlyBus.setSize (2, samplesPerBlock);
+    rmBus.setSize (2, samplesPerBlock);
+    for (auto& c : color) c.prepare (sr);
+    delay.prepare (sr);
+    room.prepare (sr);
+    for (auto& v : voices) v.active = false;
+    for (int i = 0; i < numPads; ++i)
+    {
+        lastGain[(size_t) i] = -1.0f; lastDly[(size_t) i] = 0.0f; lastRm[(size_t) i] = 0.0f; idle[(size_t) i] = 1 << 30;
+    }
+    lastDlRet = lastRmRet = 0.0f; lastOut = 1.0f;
+}
+
+//==============================================================================
+juce::File ChopProcessor::cacheDir()
+{
+    auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Dani Koenig/CHOP/Samples");
+    d.createDirectory();
+    return d;
+}
+
+bool ChopProcessor::loadFile (const File& f)
+{
+    std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (f));
+    if (reader == nullptr || reader->lengthInSamples < 64)
+        return false;
+
+    const int len = (int) jmin<int64> (reader->lengthInSamples, (int64) (reader->sampleRate * 30.0));   // hoechstens 30 s
+    auto buf = std::make_shared<AudioBuffer<float>> (2, len);
+    reader->read (buf.get(), 0, len, 0, true, true);
+    if (reader->numChannels == 1)
+        buf->copyFrom (1, 0, *buf, 0, 0, len);
+
+    // Kopie im eigenen Ordner, damit das Projekt auch ohne die Originaldatei funktioniert
+    File stored = f;
+    auto dir = cacheDir();
+    if (! f.isAChildOf (dir))
+    {
+        const String key = String::toHexString ((int64) (f.getFullPathName().hashCode64() ^ f.getSize()));
+        auto target = dir.getChildFile (key + "_" + f.getFileName());
+        if (target.existsAsFile() || f.copyFileTo (target))
+            stored = target;
+    }
+
+    auto d = std::make_shared<SampleData>();
+    d->audio = buf;
+    d->sampleRate = reader->sampleRate;
+    d->name = f.getFileNameWithoutExtension();
+    d->path = stored.getFullPathName();
+    analysis = Slicer::analyse (*buf, d->sampleRate);
+    Slicer::Settings s;
+    s.transientMode = pMode->load() < 0.5f;
+    s.sensitivity = pSens->load();
+    s.gridSlices = 4 << roundToInt (pSlices->load());
+    s.snap = pSnap->load() > 0.5f;
+    lastSettings = s; haveSettings = true;
+    d->slices = Slicer::computeSlices (*buf, d->sampleRate, analysis, s);
+    for (int i = 0; i < numPads; ++i)
+        d->padSlice[(size_t) i] = i < (int) d->slices.size() ? i : -1;
+    publish (d);
+    return true;
+}
+
+std::shared_ptr<const SampleData> ChopProcessor::getData() const
+{
+    SpinLock::ScopedLockType sl (dataLock);
+    return data;
+}
+
+void ChopProcessor::publish (std::shared_ptr<SampleData> d)
+{
+    {
+        SpinLock::ScopedLockType sl (dataLock);
+        data = std::move (d);
+    }
+    ++dataVersion;
+}
+
+void ChopProcessor::setSlices (std::vector<int> starts, bool keepPadMap)
+{
+    auto cur = getData();
+    if (cur == nullptr) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    std::sort (starts.begin(), starts.end());
+    starts.erase (std::unique (starts.begin(), starts.end()), starts.end());
+    if (starts.empty() || starts.front() != 0) starts.insert (starts.begin(), 0);
+    if ((int) starts.size() > Slicer::maxSlices) starts.resize ((size_t) Slicer::maxSlices);
+    d->slices = starts;
+    for (int i = 0; i < numPads; ++i)
+    {
+        auto& ps = d->padSlice[(size_t) i];
+        if (! keepPadMap) ps = i < (int) starts.size() ? i : -1;
+        else if (ps >= (int) starts.size()) ps = -1;
+    }
+    publish (d);
+}
+
+void ChopProcessor::assignSliceToPad (int slice, int pad)
+{
+    auto cur = getData();
+    if (cur == nullptr || ! isPositiveAndBelow (pad, numPads)) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    d->padSlice[(size_t) pad] = slice;
+    publish (d);
+}
+
+void ChopProcessor::reslice()
+{
+    auto cur = getData();
+    Slicer::Settings s;
+    s.transientMode = pMode->load() < 0.5f;
+    s.sensitivity = pSens->load();
+    s.gridSlices = 4 << roundToInt (pSlices->load());
+    s.snap = pSnap->load() > 0.5f;
+    lastSettings = s; haveSettings = true;
+    if (cur == nullptr || cur->audio == nullptr) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    d->slices = Slicer::computeSlices (*d->audio, d->sampleRate, analysis, s);
+    for (int i = 0; i < numPads; ++i)
+        d->padSlice[(size_t) i] = i < (int) d->slices.size() ? i : -1;
+    publish (d);
+}
+
+double ChopProcessor::getLoopBpm() const
+{
+    auto d = getData();
+    if (d == nullptr || d->length() == 0) return 0.0;
+    const int bars = 1 << roundToInt (pBars->load());
+    return bars * 4.0 * 60.0 / ((double) d->length() / d->sampleRate);
+}
+
+void ChopProcessor::timerCallback()
+{
+    // Slicing-Einstellungen geaendert (auch per Automation)? Dann neu schneiden.
+    if (haveSettings)
+    {
+        Slicer::Settings s;
+        s.transientMode = pMode->load() < 0.5f;
+        s.sensitivity = pSens->load();
+        s.gridSlices = 4 << roundToInt (pSlices->load());
+        s.snap = pSnap->load() > 0.5f;
+        const bool changed = s.transientMode != lastSettings.transientMode
+            || (s.transientMode && std::abs (s.sensitivity - lastSettings.sensitivity) > 0.004f)
+            || (! s.transientMode && (s.gridSlices != lastSettings.gridSlices || s.snap != lastSettings.snap));
+        if (changed) reslice();
+    }
+    // alte Momentaufnahmen hier freigeben, nicht im Audio-Thread
+    SpinLock::ScopedTryLockType gl (graveLock);
+    if (gl.isLocked()) graveyard.clear();
+}
+
+//==============================================================================
+void ChopProcessor::triggerPad (int pad, float velocity)
+{
+    SpinLock::ScopedLockType sl (uiMidiLock);
+    uiMidi.addEvent (MidiMessage::noteOn (1, firstNote + pad, velocity), 0);
+}
+
+void ChopProcessor::previewSlice (int slice) { previewRequest.store (slice); }
+
+void ChopProcessor::startVoice (int chan, int slice, float velocity, const SampleData& d)
+{
+    if (! isPositiveAndBelow (slice, (int) d.slices.size())) return;
+
+    // Mute Group: andere Pads derselben Gruppe (und das Pad selbst) abschneiden
+    const int grp = roundToInt (cp[(size_t) chan].grp->load());
+    for (auto& v : voices)
+    {
+        if (! v.active || v.stopping) continue;
+        bool choke = false;
+        if (grp > 0)
+            choke = v.chan == chan || roundToInt (cp[(size_t) v.chan].grp->load()) == grp;
+        if (choke)
+        {
+            v.stopping = true;
+            v.fadeStep = 1.0f / (float) jmax (1.0, sr * 0.003);
+        }
+    }
+
+    Voice* slot = nullptr;
+    for (auto& v : voices) if (! v.active) { slot = &v; break; }
+    if (slot == nullptr)
+    {
+        slot = &voices[0];
+        for (auto& v : voices) if (v.age > slot->age) slot = &v;
+    }
+    auto& v = *slot;
+    v.active = true; v.stopping = false;
+    v.chan = chan; v.slice = slice;
+    v.start = d.sliceStart (slice); v.end = d.sliceEnd (slice);
+    v.pos = (double) v.start;
+    v.step = d.sampleRate / sr;
+    v.gain = velocity;
+    v.fade = 1.0f; v.fadeStep = 0.0f;
+    v.age = 0;
+    padHits[(size_t) chan].fetch_add (1);
+}
+
+void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
+{
+    const auto& a = *d.audio;
+    const float* srcL = a.getReadPointer (0);
+    const float* srcR = a.getReadPointer (1);
+    const bool trOn = pTrOn->load() > 0.5f;
+    const float att = trOn ? pTrAtt->load() : 0.0f;
+    const float sus = trOn ? pTrSus->load() : 0.0f;
+    const float susTau = 0.4f * std::pow (0.03f / 0.4f, std::abs (sus));
+    const float fadeInLen = (float) (sr * 0.001), fadeOutLen = (float) (d.sampleRate * 0.003);
+    const float invSr = (float) (1.0 / sr);
+
+    for (auto& v : voices)
+    {
+        if (! v.active) continue;
+        float* L = chanBuf.getWritePointer (v.chan * 2) + offset;
+        float* R = chanBuf.getWritePointer (v.chan * 2 + 1) + offset;
+        for (int i = 0; i < n; ++i)
+        {
+            const int ip = (int) v.pos;
+            if (ip + 1 >= v.end || ip + 1 >= a.getNumSamples()) { v.active = false; break; }
+            const float fr = (float) (v.pos - ip);
+            float l = srcL[ip] + fr * (srcL[ip + 1] - srcL[ip]);
+            float r = srcR[ip] + fr * (srcR[ip + 1] - srcR[ip]);
+
+            // Fades an Anfang und Ende der Slice
+            float g = v.gain * jmin (1.0f, (float) v.age / fadeInLen) * jmin (1.0f, (float) (v.end - v.pos) / fadeOutLen);
+            // Transient Designer: Attack und Sustain als Huellkurve ab dem Anschlag
+            const float t = (float) v.age * invSr;
+            if (att > 0.0f) g *= 1.0f + att * std::exp (-t / 0.012f);
+            else if (att < 0.0f) g *= 1.0f + att * std::exp (-t / 0.01f);
+            if (t > 0.03f)
+            {
+                if (sus < 0.0f) g *= std::exp (-(t - 0.03f) / susTau);
+                else if (sus > 0.0f) g *= 1.0f + sus * (1.0f - std::exp (-(t - 0.03f) / 0.08f));
+            }
+            if (v.stopping)
+            {
+                v.fade -= v.fadeStep;
+                if (v.fade <= 0.0f) { v.active = false; break; }
+                g *= v.fade;
+            }
+            L[i] += l * g;
+            R[i] += r * g;
+            v.pos += v.step;
+            ++v.age;
+        }
+        idle[(size_t) v.chan] = 0;
+    }
+}
+
+//==============================================================================
+void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
+{
+    ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    buffer.clear();
+    if (n > chanBuf.getNumSamples())
+    {
+        chanBuf.setSize (numPads * 2, n, false, false, true);
+        dlyBus.setSize (2, n, false, false, true);
+        rmBus.setSize (2, n, false, false, true);
+    }
+
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            if (auto bpm = pos->getBpm())
+                hostBpm.store (*bpm);
+
+    // aktuelle Momentaufnahme holen
+    {
+        SpinLock::ScopedTryLockType sl (dataLock);
+        if (sl.isLocked() && data != audioData)
+        {
+            SpinLock::ScopedTryLockType gl (graveLock);
+            if (gl.isLocked())
+            {
+                // Stimmen eines anderen Samples beenden (bei neuen Markern laufen sie weiter)
+                if (audioData == nullptr || data == nullptr || audioData->audio != data->audio)
+                    for (auto& v : voices) v.active = false;
+                if (audioData) graveyard.push_back (audioData);
+                audioData = data;
+            }
+        }
+    }
+
+    {
+        SpinLock::ScopedTryLockType sl (uiMidiLock);
+        if (sl.isLocked() && ! uiMidi.isEmpty())
+        {
+            midi.addEvents (uiMidi, 0, n, 0);
+            uiMidi.clear();
+        }
+    }
+
+    chanBuf.clear (0, n);
+    const SampleData* d = audioData.get();
+    const bool ready = d != nullptr && d->audio != nullptr && ! d->slices.empty();
+
+    // MIDI sampleweise genau: Block an den Noten aufteilen
+    int done = 0;
+    auto renderTo = [&] (int upTo)
+    {
+        if (ready && upTo > done)
+        {
+            renderVoices (*d, done, upTo - done);
+        }
+        done = upTo;
+    };
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (! m.isNoteOn()) continue;
+        const int pad = m.getNoteNumber() - firstNote;
+        if (! isPositiveAndBelow (pad, numPads)) continue;
+        renderTo (jlimit (0, n, meta.samplePosition));
+        if (ready)
+        {
+            const int slice = d->padSlice[(size_t) pad];
+            if (slice >= 0) startVoice (pad, slice, m.getFloatVelocity(), *d);
+            else padHits[(size_t) pad].fetch_add (1);
+        }
+    }
+    const int pv = previewRequest.exchange (-1);
+    if (pv >= 0 && ready)
+    {
+        int chan = 0;
+        for (int i = 0; i < numPads; ++i) if (d->padSlice[(size_t) i] == pv) { chan = i; break; }
+        renderTo (0);
+        startVoice (chan, pv, 0.9f, *d);
+    }
+    renderTo (n);
+
+    // Kanaele: COLOR, Gain, Fader, Sends
+    dlyBus.clear (0, n);
+    rmBus.clear (0, n);
+    float* outL = buffer.getWritePointer (0);
+    float* outR = buffer.getWritePointer (1);
+    for (int c = 0; c < numPads; ++c)
+    {
+        auto& p = cp[(size_t) c];
+        const float vol = p.vol->load();
+        const float g = (vol <= -59.9f ? 0.0f : Decibels::decibelsToGain (vol)) * Decibels::decibelsToGain (p.gain->load());
+        const float sd = p.dly->load(), sm = p.rm->load();
+        if (idle[(size_t) c] > (int) (sr * 2.0))
+        {
+            lastGain[(size_t) c] = g; lastDly[(size_t) c] = sd; lastRm[(size_t) c] = sm;
+            continue;   // still: Kanal ueberspringen
+        }
+        idle[(size_t) c] += n;
+        float* L = chanBuf.getWritePointer (c * 2);
+        float* R = chanBuf.getWritePointer (c * 2 + 1);
+        color[(size_t) c].process (L, R, n, p.color->load());
+
+        float g0 = lastGain[(size_t) c] < 0.0f ? g : lastGain[(size_t) c];
+        const float gInc = (g - g0) / (float) n;
+        const float dInc = (sd - lastDly[(size_t) c]) / (float) n, rInc = (sm - lastRm[(size_t) c]) / (float) n;
+        float dg = lastDly[(size_t) c], rg = lastRm[(size_t) c];
+        float* dL = dlyBus.getWritePointer (0); float* dR = dlyBus.getWritePointer (1);
+        float* rL = rmBus.getWritePointer (0);  float* rR = rmBus.getWritePointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            g0 += gInc; dg += dInc; rg += rInc;
+            const float l = L[i] * g0, r = R[i] * g0;
+            outL[i] += l; outR[i] += r;
+            dL[i] += l * dg; dR[i] += r * dg;
+            rL[i] += l * rg; rR[i] += r * rg;
+        }
+        lastGain[(size_t) c] = g; lastDly[(size_t) c] = sd; lastRm[(size_t) c] = sm;
+    }
+
+    // Delay
+    ChopFx::DelayParams dp;
+    dp.delaySec = delayTimeBeats (roundToInt (pDlTime->load())) * 60.0 / jlimit (20.0, 400.0, hostBpm.load());
+    dp.feedback = pDlFb->load() * 0.01f;
+    dp.tone = pDlTone->load();
+    dp.pingPong = pDlPp->load() > 0.5f;
+    delay.process (dlyBus.getWritePointer (0), dlyBus.getWritePointer (1), n, dp);
+    // Room
+    ChopFx::RoomParams rp { pRmSize->load(), pRmDecay->load(), pRmTone->load() };
+    room.process (rmBus.getWritePointer (0), rmBus.getWritePointer (1), n, rp);
+
+    auto retGain = [] (float db) { return db <= -59.9f ? 0.0f : Decibels::decibelsToGain (db); };
+    const float dlRet = retGain (pDlRet->load()), rmRet = retGain (pRmRet->load());
+    {
+        const float* dL = dlyBus.getReadPointer (0); const float* dR = dlyBus.getReadPointer (1);
+        const float* rL = rmBus.getReadPointer (0);  const float* rR = rmBus.getReadPointer (1);
+        float a = lastDlRet, b = lastRmRet;
+        const float aI = (dlRet - a) / (float) n, bI = (rmRet - b) / (float) n;
+        for (int i = 0; i < n; ++i)
+        {
+            a += aI; b += bI;
+            outL[i] += dL[i] * a + rL[i] * b;
+            outR[i] += dR[i] * a + rR[i] * b;
+        }
+        lastDlRet = dlRet; lastRmRet = rmRet;
+    }
+
+    // Clipper und Ausgang
+    if (pClOn->load() > 0.5f)
+        clipper.process (outL, outR, n, pClDrive->load(), pClHard->load() > 0.5f);
+    const float og = Decibels::decibelsToGain (pOut->load());
+    float o = lastOut;
+    const float oI = (og - o) / (float) n;
+    float pkL = 0.0f, pkR = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        o += oI;
+        outL[i] *= o; outR[i] *= o;
+        pkL = jmax (pkL, std::abs (outL[i])); pkR = jmax (pkR, std::abs (outR[i]));
+    }
+    lastOut = og;
+    outPeakL.store (jmax (pkL, outPeakL.load() * 0.9f));
+    outPeakR.store (jmax (pkR, outPeakR.load() * 0.9f));
+}
+
+//==============================================================================
+File ChopProcessor::exportSlice (int slice)
+{
+    auto d = getData();
+    if (d == nullptr || ! isPositiveAndBelow (slice, (int) d->slices.size())) return {};
+    const int s0 = d->sliceStart (slice), s1 = d->sliceEnd (slice), len = s1 - s0;
+    if (len <= 0) return {};
+    AudioBuffer<float> out (2, len);
+    for (int c = 0; c < 2; ++c) out.copyFrom (c, 0, *d->audio, c, s0, len);
+    const int fi = jmin (len / 2, (int) (d->sampleRate * 0.001)), fo = jmin (len / 2, (int) (d->sampleRate * 0.003));
+    out.applyGainRamp (0, fi, 0.0f, 1.0f);
+    out.applyGainRamp (len - fo, fo, 1.0f, 0.0f);
+
+    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("CHOP");
+    dir.createDirectory();
+    auto f = dir.getChildFile (File::createLegalFileName (d->name) + " S" + String (slice + 1) + ".wav");
+    f.deleteFile();
+    WavAudioFormat wav;
+    std::unique_ptr<OutputStream> os (f.createOutputStream());
+    if (os == nullptr) return {};
+    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (os.get(), d->sampleRate, 2, 24, {}, 0));
+    if (w == nullptr) return {};
+    os.release();
+    w->writeFromAudioSampleBuffer (out, 0, len);
+    return f;
+}
+
+File ChopProcessor::exportMidi()
+{
+    auto d = getData();
+    if (d == nullptr || d->slices.empty()) return {};
+    const double loopBpm = jmax (1.0, getLoopBpm());
+    const int ppq = 960;
+    auto toTicks = [&] (int sample) { return (double) sample / d->sampleRate * loopBpm / 60.0 * ppq; };
+
+    MidiMessageSequence seq;
+    for (int s = 0; s < (int) d->slices.size(); ++s)
+    {
+        int pad = -1;
+        for (int i = 0; i < numPads; ++i) if (d->padSlice[(size_t) i] == s) { pad = i; break; }
+        if (pad < 0) continue;
+        const double t0 = toTicks (d->sliceStart (s)), t1 = toTicks (d->sliceEnd (s));
+        seq.addEvent (MidiMessage::noteOn (1, firstNote + pad, (uint8) 100), t0);
+        seq.addEvent (MidiMessage::noteOff (1, firstNote + pad), jmax (t0 + 1.0, t1 - 1.0));
+    }
+    seq.updateMatchedPairs();
+    MidiFile mf;
+    mf.setTicksPerQuarterNote (ppq);
+    mf.addTrack (seq);
+
+    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("CHOP");
+    dir.createDirectory();
+    auto f = dir.getChildFile (File::createLegalFileName (d->name) + " CHOP.mid");
+    f.deleteFile();
+    FileOutputStream os (f);
+    if (! os.openedOk()) return {};
+    mf.writeTo (os);
+    return f;
+}
+
+//==============================================================================
+void ChopProcessor::getStateInformation (MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.removeChild (state.getChildWithName ("SAMPLE"), nullptr);
+    state.removeChild (state.getChildWithName ("UI"), nullptr);
+    if (auto d = getData())
+    {
+        ValueTree s ("SAMPLE");
+        s.setProperty ("path", d->path, nullptr);
+        StringArray sl; for (int v : d->slices) sl.add (String (v));
+        StringArray pm; for (int v : d->padSlice) pm.add (String (v));
+        s.setProperty ("slices", sl.joinIntoString (","), nullptr);
+        s.setProperty ("pads", pm.joinIntoString (","), nullptr);
+        state.appendChild (s, nullptr);
+    }
+    ValueTree ui ("UI");
+    ui.setProperty ("bank", uiBank, nullptr);
+    ui.setProperty ("dlPreset", uiDelayPreset, nullptr);
+    ui.setProperty ("rmPreset", uiRoomPreset, nullptr);
+    ui.setProperty ("pad", uiSelectedPad, nullptr);
+    state.appendChild (ui, nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void ChopProcessor::setStateInformation (const void* bytes, int size)
+{
+    auto xml = getXmlFromBinary (bytes, size);
+    if (xml == nullptr) return;
+    auto state = ValueTree::fromXml (*xml);
+    if (! state.hasType (apvts.state.getType())) return;
+    auto s = state.getChildWithName ("SAMPLE");
+    auto ui = state.getChildWithName ("UI");
+    apvts.replaceState (state);
+
+    if (ui.isValid())
+    {
+        uiBank = ui.getProperty ("bank", 0);
+        uiDelayPreset = ui.getProperty ("dlPreset", 0);
+        uiRoomPreset = ui.getProperty ("rmPreset", 1);
+        uiSelectedPad = ui.getProperty ("pad", 0);
+    }
+    if (s.isValid())
+    {
+        const File f (s.getProperty ("path").toString());
+        if (f.existsAsFile() && loadFile (f))
+        {
+            std::vector<int> starts;
+            for (auto& t : StringArray::fromTokens (s.getProperty ("slices").toString(), ",", ""))
+                if (t.isNotEmpty()) starts.push_back (t.getIntValue());
+            if (! starts.empty()) setSlices (starts, false);
+            auto cur = getData();
+            auto d = std::make_shared<SampleData> (*cur);
+            auto pads = StringArray::fromTokens (s.getProperty ("pads").toString(), ",", "");
+            for (int i = 0; i < numPads && i < pads.size(); ++i)
+                d->padSlice[(size_t) i] = jlimit (-1, (int) d->slices.size() - 1, pads[i].getIntValue());
+            publish (d);
+        }
+    }
+}
+
+juce::AudioProcessorEditor* ChopProcessor::createEditor() { return new ChopEditor (*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ChopProcessor(); }

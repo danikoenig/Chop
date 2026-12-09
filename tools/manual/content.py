@@ -1,0 +1,147 @@
+try:
+    from lib import install_text
+except ImportError:
+    pass
+
+CONTENT = {
+"title": "CHOP", "file": "Chop", "repo": "chop",
+"accent": "#ff9a4d", "accent2": "#4d8dff",
+"en": {
+ "subtitle": "Slicer sampler",
+ "kind": "Instrument for macOS (Apple Silicon)  \xb7  VST3, Audio Unit, CLAP and Standalone",
+ "by": "by Dani Koenig",
+ "intro": ("CHOP cuts a drum loop into slices and puts them on 16 pads. Every cut lands on a zero crossing, so nothing clicks. "
+           "Each pad has its own mixer channel with a DJ filter, delay and room sends and mute groups like on an MPC. "
+           "A transient designer, a clipper and the output finish the sound."),
+ "note": "The slices play like REX files: no time-stretch. Set the loop length in bars and CHOP knows the original tempo.",
+ "blocks": [],
+ "quick_title": "Quick start",
+ "quick": [
+   ("1. Load", "Put <b>CHOP</b> on an instrument track. Drop a loop on the window or click the display."),
+   ("2. Length", "Set <b>BARS</b> to the loop length. The header shows host tempo and loop tempo."),
+   ("3. Slice", "<b>TRANSIENT</b> with SENSITIVITY, or <b>GRID</b> with 4, 8 or 16 slices and SNAP."),
+   ("4. Play", "Play the pads from C1 or drag <b>DRAG MIDI</b> into your DAW to get the loop back as MIDI."),
+ ],
+ "first": "First beat: drag DRAG MIDI onto the track, then move notes around, put the snare on pad group 1 with the hats, and send it to the delay.",
+ "sections": [
+  ("#4d8dff", "DISPLAY", [
+    ("LOAD", "Drop a WAV, AIFF or FLAC file on the window, or click the display or the file name. CHOP keeps a copy, so the project still works when the original moves."),
+    ("MARKERS", "Drag a marker to move it. Double-click a free spot to add one (max. 16), double-click a marker to delete it. Markers always snap to a zero crossing."),
+    ("SLICES", "Click a slice to hear it. Drag a slice onto a pad to put it there."),
+    ("READOUT", "While you turn a control, the top line shows its name and value."),
+  ]),
+  ("#ff9a4d", "SLICE", [
+    ("MODE", "TRANSIENT cuts at the hits. GRID cuts into equal parts."),
+    ("SENSITIVITY", "TRANSIENT only: more sensitivity, more slices (max. 16, the strongest hits first)."),
+    ("BARS", "Length of the loop: 1, 2, 4 or 8 bars. Gives the original tempo and the MIDI export."),
+    ("SLICES / SNAP", "GRID only: 4, 8 or 16 slices. SNAP moves each cut to the nearest hit, good for loops with swing."),
+  ]),
+  ("#ff9a4d", "PADS", [
+    ("PADS", "16 pads, pad 1 bottom left on C1 up to pad 16 on D#2. Play with MIDI or the mouse (higher on the pad = louder). They light up when they play."),
+    ("DRAG SLICE", "Drags the selected slice as WAV file into your DAW."),
+    ("DRAG MIDI", "Drags a MIDI clip that plays the loop with the pads, in the loop's original timing."),
+  ]),
+  ("#ff9a4d", "MIXER", [
+    ("A / B", "Shows pads 1-8 or 9-16. Hidden channels keep running and can be automated."),
+    ("COLOR", "DJ filter: middle off, left low-pass (darker), right high-pass (thinner), with a little resonance."),
+    ("DELAY / ROOM", "Sends to the effects, after the fader."),
+    ("GAIN / FADER", "Level of the channel. Fader all the way down = off."),
+    ("GROUP", "Mute groups like on an MPC: pads in the same group cut each other off, e.g. open and closed hi-hat."),
+    ("SEL", "Selects the pad and its slice (for DRAG SLICE)."),
+    ("RESET", "Sets all 16 channels back to default. Then the button shows UNDO RESET. Slices, pads and effects stay. Double-click a single control to reset only that one."),
+  ]),
+  ("#ff9a4d", "EFFECTS", [
+    ("TRANSIENT", "ATTACK and SUSTAIN from -100 to +100 for all pads, computed per hit. ON switches it."),
+    ("DELAY", "Tempo-synced delay. Presets CLEAN, SLAP, TAPE, DUB, THROW and Ping-Pong in the pop-up. TIME, FEEDBK (over 100 % it builds up), TONE, RETURN."),
+    ("ROOM", "Short drum room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN."),
+    ("CLIPPER", "SOFT or HARD, ON and DRIVE. Keeps the peaks at 0 dBFS."),
+    ("OUTPUT", "GAIN and a meter."),
+  ]),
+  ("#4d8dff", "SETTINGS", [
+    ("THEME", "Three-line button top right: Init, Light Gray, Dark, Colorblind."),
+  ]),
+ ],
+ "recipes": [
+   ("Hi-hat choke", "Closed and open hat on two pads, both GROUP 1: the closed hat cuts the open one."),
+   ("Dub snare", "Snare channel DELAY send up, preset DUB, a bit of COLOR to the left."),
+   ("Tight break", "TRANSIENT ATTACK +40, SUSTAIN -50, ROOM preset TIGHT, CLIPPER SOFT with DRIVE 6 dB."),
+   ("Swing loop", "GRID 16 with SNAP on: the grid follows the swung hits."),
+ ],
+ "tips": [
+   "Everything is stored in the DAW project, including the loop, markers and pad layout.",
+   "Every control can be automated, also on the hidden bank.",
+   "CHOP runs in the host tempo; delay times follow it.",
+ ],
+ "install": "",
+},
+"de": {
+ "subtitle": "Slicer-Sampler",
+ "kind": "Instrument für macOS (Apple Silicon)  \xb7  VST3, Audio Unit, CLAP und Standalone",
+ "by": "von Dani Koenig",
+ "intro": ("CHOP schneidet einen Drum-Loop in Slices und legt sie auf 16 Pads. Jeder Schnitt liegt auf einem Nulldurchgang, damit nichts knackt. "
+           "Jedes Pad hat einen eigenen Mixer-Kanal mit DJ-Filter, Sends für Delay und Room und Mute Groups wie bei der MPC. "
+           "Ein Transient Designer, ein Clipper und der Output machen den Rest."),
+ "note": "Die Slices spielen wie REX-Dateien: kein Time-Stretch. Gib die Loop-Länge in Takten an, dann kennt CHOP das Original-Tempo.",
+ "blocks": [],
+ "quick_title": "Schnellstart",
+ "quick": [
+   ("1. Laden", "<b>CHOP</b> auf eine Instrumentenspur legen. Einen Loop ins Fenster ziehen oder ins Display klicken."),
+   ("2. Länge", "<b>BARS</b> auf die Loop-Länge stellen. Oben stehen Host-Tempo und Loop-Tempo."),
+   ("3. Schneiden", "<b>TRANSIENT</b> mit SENSITIVITY oder <b>GRID</b> mit 4, 8 oder 16 Slices und SNAP."),
+   ("4. Spielen", "Die Pads ab C1 spielen oder <b>DRAG MIDI</b> in die DAW ziehen, dann kommt der Loop als MIDI zurück."),
+ ],
+ "first": "Erster Beat: DRAG MIDI auf die Spur ziehen, Noten verschieben, die Hats in GROUP 1 legen und die Snare ins Delay schicken.",
+ "sections": [
+  ("#4d8dff", "DISPLAY", [
+    ("LADEN", "Eine WAV-, AIFF- oder FLAC-Datei ins Fenster ziehen oder ins Display bzw. auf den Dateinamen klicken. CHOP legt eine Kopie an, das Projekt funktioniert auch, wenn das Original verschoben wird."),
+    ("MARKER", "Marker ziehen zum Verschieben. Doppelklick auf eine freie Stelle setzt einen (max. 16), Doppelklick auf einen Marker löscht ihn. Marker liegen immer auf einem Nulldurchgang."),
+    ("SLICES", "Klick auf eine Slice spielt sie. Eine Slice auf ein Pad ziehen legt sie dort hin."),
+    ("ANZEIGE", "Beim Drehen zeigt die obere Zeile Name und Wert des Reglers."),
+  ]),
+  ("#ff9a4d", "SLICE", [
+    ("MODE", "TRANSIENT schneidet an den Schlägen. GRID schneidet in gleiche Teile."),
+    ("SENSITIVITY", "Nur TRANSIENT: mehr Sensitivity, mehr Slices (max. 16, die stärksten Schläge zuerst)."),
+    ("BARS", "Länge des Loops: 1, 2, 4 oder 8 Takte. Ergibt das Original-Tempo und den MIDI-Export."),
+    ("SLICES / SNAP", "Nur GRID: 4, 8 oder 16 Slices. SNAP schiebt jeden Schnitt auf den nächsten Schlag, gut für Loops mit Swing."),
+  ]),
+  ("#ff9a4d", "PADS", [
+    ("PADS", "16 Pads, Pad 1 unten links auf C1 bis Pad 16 auf D#2. Spielen per MIDI oder Maus (weiter oben auf dem Pad = lauter). Sie leuchten beim Spielen."),
+    ("DRAG SLICE", "Zieht die gewählte Slice als WAV-Datei in die DAW."),
+    ("DRAG MIDI", "Zieht einen MIDI-Clip in die DAW, der den Loop mit den Pads im Original-Timing spielt."),
+  ]),
+  ("#ff9a4d", "MIXER", [
+    ("A / B", "Zeigt Pad 1-8 oder 9-16. Die versteckten Kanäle laufen weiter und sind automatisierbar."),
+    ("COLOR", "DJ-Filter: Mitte aus, links Tiefpass (dumpfer), rechts Hochpass (dünner), mit etwas Resonanz."),
+    ("DELAY / ROOM", "Sends zu den Effekten, nach dem Fader."),
+    ("GAIN / FADER", "Pegel des Kanals. Fader ganz unten = aus."),
+    ("GROUP", "Mute Groups wie bei der MPC: Pads derselben Gruppe schneiden sich ab, z.B. offene und geschlossene Hi-Hat."),
+    ("SEL", "Wählt das Pad und seine Slice (für DRAG SLICE)."),
+    ("RESET", "Setzt alle 16 Kanäle zurück. Danach heisst der Button UNDO RESET. Slices, Pads und Effekte bleiben. Doppelklick auf einen Regler setzt nur diesen zurück."),
+  ]),
+  ("#ff9a4d", "EFFEKTE", [
+    ("TRANSIENT", "ATTACK und SUSTAIN von -100 bis +100 für alle Pads, pro Schlag gerechnet. ON schaltet ihn."),
+    ("DELAY", "Delay im DAW-Tempo. Presets CLEAN, SLAP, TAPE, DUB, THROW und Ping-Pong im Pop-up. TIME, FEEDBK (über 100 % schaukelt es sich auf), TONE, RETURN."),
+    ("ROOM", "Kurzer Drum-Room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN."),
+    ("CLIPPER", "SOFT oder HARD, ON und DRIVE. Hält die Spitzen bei 0 dBFS."),
+    ("OUTPUT", "GAIN und Pegelanzeige."),
+  ]),
+  ("#4d8dff", "SETTINGS", [
+    ("THEME", "Drei-Linien-Button oben rechts: Init, Light Gray, Dark, Colorblind."),
+  ]),
+ ],
+ "recipes": [
+   ("Hi-Hat abschneiden", "Geschlossene und offene Hat auf zwei Pads, beide GROUP 1: Die geschlossene schneidet die offene ab."),
+   ("Dub-Snare", "Beim Snare-Kanal den DELAY-Send hoch, Preset DUB, COLOR etwas nach links."),
+   ("Knackiger Break", "TRANSIENT ATTACK +40, SUSTAIN -50, ROOM-Preset TIGHT, CLIPPER SOFT mit DRIVE 6 dB."),
+   ("Loop mit Swing", "GRID 16 mit SNAP: Das Raster folgt den geswingten Schlägen."),
+ ],
+ "tips": [
+   "Alles wird im DAW-Projekt gespeichert, auch Loop, Marker und Pad-Belegung.",
+   "Jeder Regler ist automatisierbar, auch auf der versteckten Bank.",
+   "CHOP läuft im DAW-Tempo, die Delay-Zeiten folgen ihm.",
+ ],
+ "install": "",
+},
+}
+for _l in ("en", "de"):
+    CONTENT[_l]["install"] = install_text(_l, "Chop", "chop", "CHOP")
