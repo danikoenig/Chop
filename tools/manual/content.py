@@ -40,6 +40,9 @@ CONTENT = {
     ("PADS", "16 pads, pad 1 bottom left on C1 up to pad 16 on D#2. Play with MIDI or the mouse (higher on the pad = louder). They light up when they play."),
     ("DRAG SLICE", "Drags the selected slice as WAV file into your DAW."),
     ("DRAG MIDI", "Drags a MIDI clip that plays the loop with the pads, in the loop's original timing."),
+    ("DRAG AUDIO", "Renders the loop through mixer and effects as it is set right now and drags it as WAV into an audio track. Delay and room tails are folded into the start, so the file loops seamlessly (settings menu: switch off for the full tail)."),
+    ("DRAG TAKE", "CHOP always records its output. Play, ride the faders, throw delays, then drag the last bars (BARS) as WAV, cut on the bar lines of the DAW."),
+    ("VEL", "Velocity sensitivity for all pads: 0 % every hit equally loud, 100 % full velocity."),
   ]),
   ("#ff9a4d", "MIXER", [
     ("A / B", "Shows pads 1-8 or 9-16. Hidden channels keep running and can be automated."),
@@ -54,11 +57,11 @@ CONTENT = {
     ("TRANSIENT", "ATTACK and SUSTAIN from -100 to +100 for all pads, computed per hit. ON switches it."),
     ("DELAY", "Tempo-synced delay. Presets CLEAN, SLAP, TAPE, DUB, THROW and Ping-Pong in the pop-up. TIME, FEEDBK (over 100 % it builds up), TONE, RETURN."),
     ("ROOM", "Short drum room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN."),
-    ("CLIPPER", "SOFT or HARD, ON and DRIVE. Keeps the peaks at 0 dBFS."),
+    ("CLIPPER", "SOFT or HARD, ON, DRIVE and MIX. MIX below 100 % blends the original back in (parallel clipping)."),
     ("OUTPUT", "GAIN and a meter."),
   ]),
   ("#4d8dff", "SETTINGS", [
-    ("THEME", "Three-line button top right: Init, Light Gray, Dark, Colorblind."),
+    ("THEME", "Three-line button top right: Init, Light Gray, Dark, Colorblind. Also the switch for folding the tails in DRAG AUDIO."),
   ]),
  ],
  "recipes": [
@@ -66,6 +69,7 @@ CONTENT = {
    ("Dub snare", "Snare channel DELAY send up, preset DUB, a bit of COLOR to the left."),
    ("Tight break", "TRANSIENT ATTACK +40, SUSTAIN -50, ROOM preset TIGHT, CLIPPER SOFT with DRIVE 6 dB."),
    ("Swing loop", "GRID 16 with SNAP on: the grid follows the swung hits."),
+   ("Print a performance", "Let the DAW play, ride faders and delay sends for a few bars, then drag DRAG TAKE onto an audio track."),
  ],
  "tips": [
    "Everything is stored in the DAW project, including the loop, markers and pad layout.",
@@ -108,6 +112,9 @@ CONTENT = {
     ("PADS", "16 Pads, Pad 1 unten links auf C1 bis Pad 16 auf D#2. Spielen per MIDI oder Maus (weiter oben auf dem Pad = lauter). Sie leuchten beim Spielen."),
     ("DRAG SLICE", "Zieht die gewählte Slice als WAV-Datei in die DAW."),
     ("DRAG MIDI", "Zieht einen MIDI-Clip in die DAW, der den Loop mit den Pads im Original-Timing spielt."),
+    ("DRAG AUDIO", "Rechnet den Loop mit Mixer und Effekten so, wie alles gerade eingestellt ist, und zieht ihn als WAV in eine Audiospur. Delay- und Room-Fahnen werden an den Anfang gefaltet, damit die Datei nahtlos loopt (im Settings-Menü abschaltbar für die ganze Fahne)."),
+    ("DRAG TAKE", "CHOP nimmt seinen Ausgang ständig auf. Spielen, Fader fahren, Delays reingeben, dann die letzten Takte (BARS) als WAV rausziehen, geschnitten auf die Taktgrenzen der DAW."),
+    ("VEL", "Velocity Sensitivity für alle Pads: 0 % jeder Schlag gleich laut, 100 % volle Anschlagstärke."),
   ]),
   ("#ff9a4d", "MIXER", [
     ("A / B", "Zeigt Pad 1-8 oder 9-16. Die versteckten Kanäle laufen weiter und sind automatisierbar."),
@@ -122,11 +129,11 @@ CONTENT = {
     ("TRANSIENT", "ATTACK und SUSTAIN von -100 bis +100 für alle Pads, pro Schlag gerechnet. ON schaltet ihn."),
     ("DELAY", "Delay im DAW-Tempo. Presets CLEAN, SLAP, TAPE, DUB, THROW und Ping-Pong im Pop-up. TIME, FEEDBK (über 100 % schaukelt es sich auf), TONE, RETURN."),
     ("ROOM", "Kurzer Drum-Room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN."),
-    ("CLIPPER", "SOFT oder HARD, ON und DRIVE. Hält die Spitzen bei 0 dBFS."),
+    ("CLIPPER", "SOFT oder HARD, ON, DRIVE und MIX. MIX unter 100 % mischt das Original dazu (Parallel-Clipping)."),
     ("OUTPUT", "GAIN und Pegelanzeige."),
   ]),
   ("#4d8dff", "SETTINGS", [
-    ("THEME", "Drei-Linien-Button oben rechts: Init, Light Gray, Dark, Colorblind."),
+    ("THEME", "Drei-Linien-Button oben rechts: Init, Light Gray, Dark, Colorblind. Dort auch der Schalter für das Falten der Fahnen bei DRAG AUDIO."),
   ]),
  ],
  "recipes": [
@@ -134,6 +141,7 @@ CONTENT = {
    ("Dub-Snare", "Beim Snare-Kanal den DELAY-Send hoch, Preset DUB, COLOR etwas nach links."),
    ("Knackiger Break", "TRANSIENT ATTACK +40, SUSTAIN -50, ROOM-Preset TIGHT, CLIPPER SOFT mit DRIVE 6 dB."),
    ("Loop mit Swing", "GRID 16 mit SNAP: Das Raster folgt den geswingten Schlägen."),
+   ("Performance festhalten", "Die DAW laufen lassen, ein paar Takte lang Fader und Delay-Sends fahren, dann DRAG TAKE auf eine Audiospur ziehen."),
  ],
  "tips": [
    "Alles wird im DAW-Projekt gespeichert, auch Loop, Marker und Pad-Belegung.",

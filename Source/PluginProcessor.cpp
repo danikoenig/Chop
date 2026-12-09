@@ -70,6 +70,10 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (pid ("cl_hard"), "Clipper Hard", false));
     l.add (std::make_unique<AudioParameterFloat> (pid ("cl_drive"), "Clipper Drive", NormalisableRange<float> (0.0f, 24.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return "+" + String (v, 1) + " dB"; })));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("cl_mix"), "Clipper Mix", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    l.add (std::make_unique<AudioParameterFloat> (pid ("vel"), "Velocity Sensitivity", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     l.add (std::make_unique<AudioParameterFloat> (pid ("out"), "Output", NormalisableRange<float> (-24.0f, 12.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
     l.add (std::make_unique<AudioParameterChoice> (pid ("theme"), "Theme", StringArray { "Init", "Light Gray", "Dark", "Colorblind" }, 0));
@@ -91,7 +95,7 @@ ChopProcessor::ChopProcessor()
     pTrOn = P ("tr_on"); pTrAtt = P ("tr_att"); pTrSus = P ("tr_sus");
     pDlTime = P ("dl_time"); pDlFb = P ("dl_fb"); pDlTone = P ("dl_tone"); pDlRet = P ("dl_ret"); pDlPp = P ("dl_pp");
     pRmSize = P ("rm_size"); pRmDecay = P ("rm_decay"); pRmTone = P ("rm_tone"); pRmRet = P ("rm_ret");
-    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pOut = P ("out");
+    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pOut = P ("out");
     pMode = P ("mode"); pSens = P ("sens"); pBars = P ("bars"); pSlices = P ("slices"); pSnap = P ("snap");
     startTimerHz (10);
 }
@@ -109,6 +113,11 @@ void ChopProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     chanBuf.setSize (numPads * 2, samplesPerBlock);
     dlyBus.setSize (2, samplesPerBlock);
     rmBus.setSize (2, samplesPerBlock);
+    dryBuf.setSize (2, samplesPerBlock);
+    take.setSize (2, (int) (sampleRate * 40.0));   // 40 s Mitschnitt
+    take.clear();
+    takeWritten.store (0);
+    marksWritten.store (0);
     for (auto& c : color) c.prepare (sr);
     delay.prepare (sr);
     room.prepare (sr);
@@ -367,12 +376,25 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         chanBuf.setSize (numPads * 2, n, false, false, true);
         dlyBus.setSize (2, n, false, false, true);
         rmBus.setSize (2, n, false, false, true);
+        dryBuf.setSize (2, n, false, false, true);
     }
 
-    if (auto* ph = getPlayHead())
+    bool playing = false;
+    double ppqNow = 0.0, barQ = 4.0;
+    if (forcedBpm.load() > 0.0)
+        hostBpm.store (forcedBpm.load());
+    else if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
-            if (auto bpm = pos->getBpm())
-                hostBpm.store (*bpm);
+        {
+            if (auto bpm = pos->getBpm()) hostBpm.store (*bpm);
+            if (auto ts = pos->getTimeSignature())
+                barQ = ts->numerator * 4.0 / jmax (1, ts->denominator);
+            if (auto q = pos->getPpqPosition())
+            {
+                playing = pos->getIsPlaying();
+                ppqNow = *q;
+            }
+        }
 
     // aktuelle Momentaufnahme holen
     {
@@ -424,7 +446,9 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         if (ready)
         {
             const int slice = d->padSlice[(size_t) pad];
-            if (slice >= 0) startVoice (pad, slice, m.getFloatVelocity(), *d);
+            const float vs = pVel->load();
+            const float vel = 1.0f - vs * (1.0f - m.getFloatVelocity());
+            if (slice >= 0) startVoice (pad, slice, vel, *d);
             else padHits[(size_t) pad].fetch_add (1);
         }
     }
@@ -505,7 +529,22 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
     // Clipper und Ausgang
     if (pClOn->load() > 0.5f)
+    {
+        const float mix = pClMix->load();
+        if (mix < 0.999f)
+            for (int c = 0; c < 2; ++c) dryBuf.copyFrom (c, 0, buffer, c, 0, n);
         clipper.process (outL, outR, n, pClDrive->load(), pClHard->load() > 0.5f);
+        if (mix < 0.999f)
+        {
+            // Parallel-Clipping: Original dazumischen (der Clipper hat keine Latenz)
+            const float* dL = dryBuf.getReadPointer (0); const float* dR = dryBuf.getReadPointer (1);
+            for (int i = 0; i < n; ++i)
+            {
+                outL[i] = dL[i] + mix * (outL[i] - dL[i]);
+                outR[i] = dR[i] + mix * (outR[i] - dR[i]);
+            }
+        }
+    }
     const float og = Decibels::decibelsToGain (pOut->load());
     float o = lastOut;
     const float oI = (og - o) / (float) n;
@@ -517,6 +556,28 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         pkL = jmax (pkL, std::abs (outL[i])); pkR = jmax (pkR, std::abs (outR[i]));
     }
     lastOut = og;
+
+    // Mitschnitt
+    if (take.getNumSamples() > 0)
+    {
+        const int64 w = takeWritten.load();
+        if (playing)
+        {
+            const int mi = marksWritten.load();
+            marks[(size_t) (mi % numMarks)] = { w, ppqNow, hostBpm.load(), barQ };
+            marksWritten.store (mi + 1);
+        }
+        const int len = take.getNumSamples();
+        int at = (int) (w % len);
+        for (int done2 = 0; done2 < n;)
+        {
+            const int chunk = jmin (n - done2, len - at);
+            take.copyFrom (0, at, buffer, 0, done2, chunk);
+            take.copyFrom (1, at, buffer, 1, done2, chunk);
+            done2 += chunk; at = (at + chunk) % len;
+        }
+        takeWritten.store (w + n);
+    }
     outPeakL.store (jmax (pkL, outPeakL.load() * 0.9f));
     outPeakR.store (jmax (pkR, outPeakR.load() * 0.9f));
 }
@@ -581,6 +642,136 @@ File ChopProcessor::exportMidi()
     return f;
 }
 
+static File writeWav (const String& fileName, const AudioBuffer<float>& b, double rate)
+{
+    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("CHOP");
+    dir.createDirectory();
+    auto f = dir.getChildFile (File::createLegalFileName (fileName) + ".wav");
+    f.deleteFile();
+    WavAudioFormat wav;
+    std::unique_ptr<OutputStream> os (f.createOutputStream());
+    if (os == nullptr) return {};
+    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (os.get(), rate, 2, 24, {}, 0));
+    if (w == nullptr) return {};
+    os.release();
+    w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+    return f;
+}
+
+File ChopProcessor::exportRender()
+{
+    auto d = getData();
+    if (d == nullptr || d->slices.empty()) return {};
+    const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const int block = 512;
+
+    // eigene Instanz mit demselben Zustand, damit das Spielen in der DAW nicht gestoert wird
+    ChopProcessor off;
+    MemoryBlock st;
+    getStateInformation (st);
+    off.setStateInformation (st.getData(), (int) st.getSize());
+    off.setOfflineBpm (getHostBpm());
+    off.setPlayConfigDetails (0, 2, rate, block);
+    off.prepareToPlay (rate, block);
+    off.take.setSize (2, 0);   // kein Mitschnitt noetig
+    auto od = off.getData();
+    if (od == nullptr) return {};
+
+    const double ratio = rate / od->sampleRate;
+    const int loopLen = (int) std::round (od->length() * ratio);
+    std::vector<std::pair<int, int>> notes;   // Sample, Pad
+    for (int s = 0; s < (int) od->slices.size(); ++s)
+        for (int i = 0; i < numPads; ++i)
+            if (od->padSlice[(size_t) i] == s) { notes.push_back ({ (int) std::round (od->sliceStart (s) * ratio), i }); break; }
+
+    const int maxLen = loopLen + (int) (rate * 12.0);
+    AudioBuffer<float> out (2, maxLen);
+    out.clear();
+    AudioBuffer<float> buf (2, block);
+    MidiBuffer midi;
+    int pos = 0, quiet = 0;
+    while (pos < maxLen)
+    {
+        const int n = jmin (block, maxLen - pos);
+        midi.clear();
+        if (pos < loopLen)
+            for (auto& [t, pad] : notes)
+                if (t >= pos && t < pos + n) midi.addEvent (MidiMessage::noteOn (1, firstNote + pad, (uint8) 127), t - pos);
+        AudioBuffer<float> view (buf.getArrayOfWritePointers(), 2, n);
+        off.processBlock (view, midi);
+        for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, view, c, 0, n);
+        pos += n;
+        if (pos > loopLen)
+        {
+            quiet = view.getMagnitude (0, n) < 1.0e-4f ? quiet + n : 0;
+            if (quiet > (int) (rate * 0.3)) break;
+        }
+    }
+    const int total = pos;
+    AudioBuffer<float> result (2, uiFoldTail ? loopLen : total);
+    for (int c = 0; c < 2; ++c) result.copyFrom (c, 0, out, c, 0, jmin (total, result.getNumSamples()));
+    if (uiFoldTail)
+        // Fahnen von Delay und Room an den Anfang falten: der Loop laeuft nahtlos weiter
+        for (int s = loopLen; s < total; ++s)
+            for (int c = 0; c < 2; ++c)
+                result.addSample (c, s % loopLen, out.getSample (c, s));
+    const int bars = 1 << roundToInt (pBars->load());
+    return writeWav (d->name + " CHOP " + String (bars) + (bars == 1 ? " bar" : " bars"), result, rate);
+}
+
+File ChopProcessor::exportTake()
+{
+    const int64 w = takeWritten.load();
+    const int len = take.getNumSamples();
+    if (w <= 0 || len == 0) return {};
+    const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const int bars = 1 << roundToInt (pBars->load());
+
+    int64 startPos = -1, endPos = -1;
+    const int mw = marksWritten.load();
+    if (mw > 0)
+    {
+        // Positionen der Taktgrenzen aus den Markierungen (nur waehrend die DAW lief)
+        const auto& last = marks[(size_t) ((mw - 1) % numMarks)];
+        const double endQ = std::floor (last.ppq / last.barQ + 1.0e-6) * last.barQ;
+        const double startQ = endQ - bars * last.barQ;
+        auto posOf = [&] (double q) -> int64
+        {
+            const int first = jmax (0, mw - numMarks);
+            for (int i = mw - 1; i >= first; --i)
+            {
+                const auto& m = marks[(size_t) (i % numMarks)];
+                if (m.ppq <= q + 1.0e-9)
+                {
+                    if (i < mw - 1 && marks[(size_t) ((i + 1) % numMarks)].ppq < m.ppq) return -1;   // Sprung im Transport
+                    return m.pos + (int64) std::round ((q - m.ppq) * 60.0 / jmax (1.0, m.bpm) * rate);
+                }
+            }
+            return -1;
+        };
+        endPos = posOf (endQ);
+        startPos = posOf (startQ);
+    }
+    if (startPos < 0 || endPos <= startPos)
+    {
+        // ohne Transport: die letzten Takte nach Zeit
+        endPos = w;
+        startPos = endPos - (int64) std::round (bars * 4.0 * 60.0 / jmax (1.0, getHostBpm()) * rate);
+    }
+    startPos = jmax (startPos, w - (int64) len + 1, (int64) 0);
+    const int n = (int) (endPos - startPos);
+    if (n <= 0) return {};
+    AudioBuffer<float> b (2, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const int at = (int) ((startPos + i) % len);
+        b.setSample (0, i, take.getSample (0, at));
+        b.setSample (1, i, take.getSample (1, at));
+    }
+    auto d = getData();
+    return writeWav ((d ? d->name : String ("CHOP")) + " CHOP take " + String (bars) + (bars == 1 ? " bar" : " bars"), b, rate);
+}
+
 //==============================================================================
 void ChopProcessor::getStateInformation (MemoryBlock& destData)
 {
@@ -602,6 +793,7 @@ void ChopProcessor::getStateInformation (MemoryBlock& destData)
     ui.setProperty ("dlPreset", uiDelayPreset, nullptr);
     ui.setProperty ("rmPreset", uiRoomPreset, nullptr);
     ui.setProperty ("pad", uiSelectedPad, nullptr);
+    ui.setProperty ("fold", uiFoldTail, nullptr);
     state.appendChild (ui, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -623,6 +815,7 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
         uiDelayPreset = ui.getProperty ("dlPreset", 0);
         uiRoomPreset = ui.getProperty ("rmPreset", 1);
         uiSelectedPad = ui.getProperty ("pad", 0);
+        uiFoldTail = ui.getProperty ("fold", true);
     }
     if (s.isValid())
     {

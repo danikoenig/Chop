@@ -1,5 +1,11 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.1.0
+- **DRAG AUDIO**: renders the loop through mixer, sends, transient, delay, room and clipper and lets you drag it as WAV into an audio track. Delay and room tails are folded into the loop start so it loops seamlessly (switch it off in the settings menu)
+- **DRAG TAKE**: CHOP always records its own output. Play the loop, ride the faders, throw delays, then drag the last bars (BARS setting) as WAV, cut exactly on the bar lines of your DAW
+- **VEL**: velocity sensitivity for all pads, 0 % = every hit equally loud, 100 % = full velocity
+- **MIX** in the clipper for parallel clipping
+
 ### v1.0.0 – first release
 - Load a loop (WAV, AIFF, FLAC) by drag and drop or click; CHOP keeps its own copy for the project
 - Slicing: TRANSIENT with SENSITIVITY (max. 16 slices) or GRID 4 / 8 / 16 with SNAP to the hits; every cut on a zero crossing with short fades

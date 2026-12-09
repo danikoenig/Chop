@@ -52,14 +52,29 @@ void ParamKnob::bind (RangedAudioParameter* p)
 
 void ParamKnob::resized()
 {
-    if (fader) slider.setBounds (getLocalBounds());
-    else       slider.setBounds ((getWidth() - 42) / 2, 0, 42, 42);
+    if (fader)     slider.setBounds (getLocalBounds());
+    else if (side) slider.setBounds (0, 0, getHeight(), getHeight());
+    else           slider.setBounds ((getWidth() - 42) / 2, 0, 42, 42);
 }
 
 void ParamKnob::paint (Graphics& g)
 {
     if (fader || label.isEmpty()) return;
     const auto& T = ed.T();
+    if (side)
+    {
+        const int x = getHeight() + 4;
+        g.setColour (T.textDim);
+        g.setFont (ed.lnf.F (9.5f));
+        g.drawText (label, x, getHeight() / 2 - 12, getWidth() - x, 12, Justification::centredLeft, false);
+        if (param != nullptr)
+        {
+            g.setColour (T.text);
+            g.setFont (ed.lnf.F (9.5f, false));
+            g.drawText (param->getCurrentValueAsText(), x, getHeight() / 2, getWidth() - x, 12, Justification::centredLeft, false);
+        }
+        return;
+    }
     g.setColour (T.textDim);
     g.setFont (ed.lnf.F (9.5f));
     g.drawText (label, 0, 44, getWidth(), 12, Justification::centred, false);
@@ -421,7 +436,9 @@ void ChannelStrip::bind (int c)
 ChopEditor::ChopEditor (ChopProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       dragSlice ("DRAG SLICE", [this] { return proc.exportSlice (selectedSlice()); }),
-      dragMidi ("DRAG MIDI", [this] { return proc.exportMidi(); })
+      dragMidi ("DRAG MIDI", [this] { return proc.exportMidi(); }),
+      dragAudio ("DRAG AUDIO", [this] { return proc.exportRender(); }),
+      dragTake ("DRAG TAKE", [this] { return proc.exportTake(); })
 {
     setLookAndFeel (&lnf);
     addAndMakeVisible (content);
@@ -445,8 +462,14 @@ ChopEditor::ChopEditor (ChopProcessor& p)
         content.addAndMakeVisible (pads.add (new PadView (*this, i)));
     dragSlice.setTooltip ("Drag the selected slice as WAV into your DAW");
     dragMidi.setTooltip ("Drag a MIDI clip that plays the loop with the pads");
-    content.addAndMakeVisible (dragSlice);
-    content.addAndMakeVisible (dragMidi);
+    dragAudio.setTooltip ("Drag the loop rendered through mixer and effects as WAV");
+    dragTake.setTooltip ("Drag the last bars you played (fader moves and sends included) as WAV");
+    for (auto* b : { &dragSlice, &dragMidi, &dragAudio, &dragTake })
+        content.addAndMakeVisible (b);
+    velKnob = std::make_unique<ParamKnob> (*this, "VEL", true, true);
+    velKnob->side = true;
+    velKnob->bind (P ("vel"));
+    content.addAndMakeVisible (*velKnob);
 
     // Mixer
     resetBtn.onClick = [this] { doReset(); };
@@ -481,6 +504,7 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     knob (rmSize, "rm_size", "SIZE", false);  knob (rmDecay, "rm_decay", "DECAY", false);
     knob (rmTone, "rm_tone", "TONE", true);   knob (rmRet, "rm_ret", "RETURN", false);
     knob (clDrive, "cl_drive", "DRIVE", false);
+    knob (clMix, "cl_mix", "MIX", false);
     knob (outGain, "out", "GAIN", false);
     sensKnob->bind (P ("sens"));
     for (Component* c : std::initializer_list<Component*> { trOn.get(), clOn.get(), clMode.get(), &dlPreset, &rmPreset })
@@ -528,7 +552,7 @@ void ChopEditor::layout()
     snapLed->setBounds (489, y, 56, 26);
 
     const int gx = padsR.getX() + 12, gy = padsR.getY() + 18, gw = padsR.getWidth() - 24;
-    const int gh = padsR.getHeight() - 18 - 12 - 28 - 10;
+    const int gh = padsR.getHeight() - 18 - 12 - 36 - 10;
     const int pw = (gw - 24) / 4, ph = (gh - 24) / 4;
     for (int i = 0; i < numPads; ++i)
     {
@@ -536,9 +560,12 @@ void ChopEditor::layout()
         const int col = i % 4, row = 3 - i / 4;
         pads[i]->setBounds (gx + col * (pw + 8), gy + row * (ph + 8), pw, ph);
     }
-    const int by = padsR.getBottom() - 12 - 28;
-    dragSlice.setBounds (gx, by, (gw - 8) / 2, 28);
-    dragMidi.setBounds (gx + (gw - 8) / 2 + 8, by, (gw - 8) / 2, 28);
+    const int by = padsR.getBottom() - 12 - 36;
+    velKnob->setBounds (gx, by, 84, 36);
+    const int bx = gx + 92, bw = (gx + gw - bx - 18) / 4;
+    int bi = 0;
+    for (auto* b : { &dragSlice, &dragMidi, &dragAudio, &dragTake })
+        b->setBounds (bx + bi++ * (bw + 6), by + 4, bw, 28);
 
     resetBtn.setBounds (mixerR.getX() + 14, mixerR.getY() + 18, 110, 24);
     bankB.setBounds (mixerR.getRight() - 14 - 80, mixerR.getY() + 18, 80, 24);
@@ -577,6 +604,7 @@ void ChopEditor::layout()
         clMode->setBounds (c.getX() + 14, c.getY() + 16, 110, 20);
         clOn->setBounds (c.getX() + 136, c.getY() + 16, 60, 20);
         clDrive->setBounds (fxRow (3, 0));
+        clMix->setBounds (fxRow (3, 1));
     }
     outGain->setBounds (fxRow (4, 0));
 }
@@ -611,10 +639,15 @@ void ChopEditor::showSettings()
     const auto names = ChopColours::themeNames();
     for (int i = 0; i < names.size(); ++i)
         m.addItem (i + 1, names[i], true, i == themeIdx);
+    m.addSeparator();
+    m.addSectionHeader ("DRAG AUDIO");
+    m.addItem (50, "Fold delay and room tails into the loop", true, proc.uiFoldTail);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (menuBtn).withMinimumWidth (190),
                      [safe = Component::SafePointer<ChopEditor> (this)] (int r)
     {
-        if (safe != nullptr && r > 0) safe->setParam ("theme", (float) (r - 1));
+        if (safe == nullptr || r <= 0) return;
+        if (r == 50) safe->proc.uiFoldTail = ! safe->proc.uiFoldTail;
+        else safe->setParam ("theme", (float) (r - 1));
     });
 }
 
@@ -809,6 +842,7 @@ void ChopEditor::timerCallback()
         resetBtn.repaint();
     }
     if (readTimer > 0 && --readTimer == 0) content.repaint (displayR);
+    if (dragTake.isEnabled() != proc.hasTake()) dragTake.setEnabled (proc.hasTake());
 
     const float l = proc.outPeakL.load(), r = proc.outPeakR.load();
     if (std::abs (l - meterL) > 0.001f || std::abs (r - meterR) > 0.001f)

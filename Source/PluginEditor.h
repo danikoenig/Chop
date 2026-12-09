@@ -11,6 +11,7 @@ class ParamKnob : public juce::Component
 {
 public:
     ParamKnob (ChopEditor& e, const juce::String& label, bool showText, bool ring, bool fader = false);
+    bool side = false;   // Label und Wert rechts neben dem Knopf
     void bind (juce::RangedAudioParameter* p);
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -194,7 +195,8 @@ private:
     std::unique_ptr<ParamKnob> sensKnob;
     std::unique_ptr<LedButton> snapLed;
     juce::OwnedArray<PadView> pads;
-    DragExportButton dragSlice, dragMidi;
+    DragExportButton dragSlice, dragMidi, dragAudio, dragTake;
+    std::unique_ptr<ParamKnob> velKnob;
 
     juce::TextButton resetBtn { "RESET" }, bankA { "A  1-8" }, bankB { "B  9-16" };
     juce::OwnedArray<ChannelStrip> strips;
@@ -202,7 +204,7 @@ private:
     bool undoMode = false;
 
     std::unique_ptr<LedButton> trOn, clOn;
-    std::unique_ptr<ParamKnob> trAtt, trSus, dlTime, dlFb, dlTone, dlRet, rmSize, rmDecay, rmTone, rmRet, clDrive, outGain;
+    std::unique_ptr<ParamKnob> trAtt, trSus, dlTime, dlFb, dlTone, dlRet, rmSize, rmDecay, rmTone, rmRet, clDrive, clMix, outGain;
     std::unique_ptr<Segmented> clMode;
     PopButton dlPreset, rmPreset;
 

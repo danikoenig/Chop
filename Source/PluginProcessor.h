@@ -102,6 +102,10 @@ public:
     // Export fuer Drag-and-Drop
     juce::File exportSlice (int slice);
     juce::File exportMidi();
+    juce::File exportRender();   // Loop offline durch Mixer und Effekte rechnen
+    juce::File exportTake();     // die letzten Takte aus dem Mitschnitt
+    bool hasTake() const { return takeWritten.load() > 0; }
+    void setOfflineBpm (double bpm) { forcedBpm.store (bpm); }
 
     // Anzeige
     std::array<std::atomic<int>, ChopIds::numPads> padHits {};
@@ -110,6 +114,7 @@ public:
 
     // Zustand der Oberflaeche (wird im Projekt gespeichert)
     int uiBank = 0, uiDelayPreset = 0, uiRoomPreset = 1, uiSelectedPad = 0;
+    bool uiFoldTail = true;   // DRAG AUDIO: Effekt-Fahnen an den Loop-Anfang falten
 
 private:
     void timerCallback() override;
@@ -155,7 +160,16 @@ private:
     ChopFx::Room room;
     ChopFx::Clipper clipper;
     float lastDlRet = 0.0f, lastRmRet = 0.0f, lastOut = 1.0f;
-    std::atomic<double> hostBpm { 120.0 };
+    std::atomic<double> hostBpm { 120.0 }, forcedBpm { 0.0 };
+
+    // Mitschnitt fuer DRAG TAKE: Ringpuffer des Ausgangs plus Takt-Positionen
+    juce::AudioBuffer<float> take;
+    std::atomic<juce::int64> takeWritten { 0 };          // Samples insgesamt geschrieben
+    struct TakeMark { juce::int64 pos; double ppq; double bpm; double barQ; };
+    static constexpr int numMarks = 8192;
+    std::array<TakeMark, numMarks> marks {};
+    std::atomic<int> marksWritten { 0 };
+    juce::AudioBuffer<float> dryBuf;
 
     juce::AudioFormatManager formats;
 
@@ -163,7 +177,7 @@ private:
                         std::atomic<float>* gain; std::atomic<float>* vol; std::atomic<float>* grp; };
     std::array<ChanParams, ChopIds::numPads> cp {};
     std::atomic<float> *pTrOn, *pTrAtt, *pTrSus, *pDlTime, *pDlFb, *pDlTone, *pDlRet, *pDlPp,
-                       *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pOut,
+                       *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pClMix, *pOut, *pVel,
                        *pMode, *pSens, *pBars, *pSlices, *pSnap;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopProcessor)

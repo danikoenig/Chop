@@ -94,6 +94,7 @@ namespace ChopColours
     inline juce::Font font (const Theme& t, float size, bool bold = true)
     {
         juce::FontOptions f (size, bold ? juce::Font::bold : juce::Font::plain);
+        juce::ignoreUnused (t);
        #if JUCE_MAC
         if (t.fontName[0] != 0) f = f.withName (t.fontName);
        #endif

@@ -60,7 +60,7 @@ void ChopLook::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float 
         Path bg; bg.addCentredArc (c.x, c.y, ar, ar, 0.0f, startAngle, endAngle, true);
         g.setColour (T.knobTrack); g.strokePath (bg, PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
         const bool bip = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
-        const float from = bip ? startAngle + 0.5f * (endAngle - startAngle) : startAngle;
+        const float from = bip ? startAngle + (float) s.valueToProportionOfLength (0.0) * (endAngle - startAngle) : startAngle;
         if (std::abs (angle - from) > 0.01f)
         {
             Path v; v.addCentredArc (c.x, c.y, ar, ar, 0.0f, jmin (from, angle), jmax (from, angle), true);

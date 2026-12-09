@@ -115,6 +115,9 @@ HOW TO USE (SHORT)
 - PADS: 16 pads from C1 (pad 1, bottom left) to D#2. Play them with MIDI or the mouse.
 - DRAG SLICE / DRAG MIDI: drag the selected slice as WAV, or a MIDI clip that
   plays the loop with the pads, into your DAW.
+- DRAG AUDIO: the loop rendered through mixer and effects, as WAV.
+  DRAG TAKE: the last bars you played (fader moves and sends included), as WAV.
+- VEL: velocity sensitivity for all pads.
 - MIXER: 8 channels, A / B switches between pads 1-8 and 9-16. Per channel:
   COLOR (DJ filter: left darker, right thinner, middle off), DELAY and ROOM
   sends, GAIN, fader, GROUP (mute groups like on an MPC: pads in the same
@@ -122,7 +125,7 @@ HOW TO USE (SHORT)
   RESET sets all 16 channels back, UNDO RESET brings them back.
   Double-click any control to reset just that one.
 - TRANSIENT (ATTACK, SUSTAIN), DELAY and ROOM with presets in the pop-up,
-  CLIPPER (SOFT / HARD) and OUTPUT. Everything can be automated in the DAW.
+  CLIPPER (SOFT / HARD, MIX for parallel clipping) and OUTPUT. Everything can be automated in the DAW.
 - Themes: three-line button top right.
 
 TROUBLESHOOTING
@@ -272,6 +275,9 @@ KURZ ZUR BEDIENUNG
 - PADS: 16 Pads von C1 (Pad 1, unten links) bis D#2. Spielen per MIDI oder Maus.
 - DRAG SLICE / DRAG MIDI: die gewählte Slice als WAV oder einen MIDI-Clip, der den
   Loop mit den Pads spielt, in die DAW ziehen.
+- DRAG AUDIO: der Loop mit Mixer und Effekten gerechnet, als WAV.
+  DRAG TAKE: die zuletzt gespielten Takte (mit Fader-Fahrten und Sends), als WAV.
+- VEL: Velocity Sensitivity für alle Pads.
 - MIXER: 8 Kanäle, A / B schaltet zwischen Pad 1-8 und 9-16. Pro Kanal: COLOR
   (DJ-Filter: links dumpfer, rechts dünner, Mitte aus), Sends für DELAY und ROOM,
   GAIN, Fader, GROUP (Mute Groups wie bei der MPC: Pads derselben Gruppe schneiden
@@ -279,7 +285,7 @@ KURZ ZUR BEDIENUNG
   RESET setzt alle 16 Kanäle zurück, UNDO RESET holt sie wieder.
   Doppelklick auf einen Regler setzt nur diesen zurück.
 - TRANSIENT (ATTACK, SUSTAIN), DELAY und ROOM mit Presets im Pop-up,
-  CLIPPER (SOFT / HARD) und OUTPUT. Alles ist in der DAW automatisierbar.
+  CLIPPER (SOFT / HARD, MIX für Parallel-Clipping) und OUTPUT. Alles ist in der DAW automatisierbar.
 - Themes: Drei-Linien-Button oben rechts.
 
 PROBLEME

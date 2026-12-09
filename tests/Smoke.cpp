@@ -34,6 +34,17 @@ static File makeLoop (double sr, double bpm, int bars)
     return f;
 }
 
+struct FakeHead : AudioPlayHead
+{
+    double ppq = 0.0;
+    Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo i; i.setBpm (120.0); i.setPpqPosition (ppq); i.setIsPlaying (true);
+        i.setTimeSignature (TimeSignature { 4, 4 });
+        return i;
+    }
+};
+
 int main()
 {
     ScopedJuceInitialiser_GUI gui;
@@ -108,6 +119,83 @@ int main()
     check (wavF.existsAsFile() && wavF.getSize() > 1000, "Slice als WAV");
     auto midF = p.exportMidi();
     check (midF.existsAsFile() && midF.getSize() > 30, "MIDI-Export");
+
+    // Velocity: VEL 0 = alle gleich laut
+    {
+        auto peakFor = [&] (float velSens, uint8 v)
+        {
+            ChopProcessor t;
+            t.setPlayConfigDetails (0, 2, 48000.0, 512);
+            t.prepareToPlay (48000.0, 512);
+            t.loadFile (loop);
+            t.apvts.getParameter ("vel")->setValueNotifyingHost (velSens);
+            t.apvts.getParameter ("cl_on")->setValueNotifyingHost (0.0f);
+            MidiBuffer mb; AudioBuffer<float> o (2, 512); float pk = 0.0f;
+            for (int blk = 0; blk < 20; ++blk)
+            {
+                mb.clear();
+                if (blk == 0) mb.addEvent (MidiMessage::noteOn (1, 36, v), 0);
+                t.processBlock (o, mb);
+                pk = jmax (pk, o.getMagnitude (0, 512));
+            }
+            return pk;
+        };
+        const float a1 = peakFor (1.0f, 30), a2 = peakFor (1.0f, 127), b1 = peakFor (0.0f, 30), b2 = peakFor (0.0f, 127);
+        check (a1 < a2 * 0.5f, "VEL 100 %: leiser Anschlag leiser");
+        check (std::abs (b1 - b2) < 0.01f * b2, "VEL 0 %: gleich laut");
+    }
+
+    // Clipper MIX
+    p.apvts.getParameter ("cl_mix")->setValueNotifyingHost (0.5f);
+    for (int blk = 0; blk < 50; ++blk) { midi.clear(); p.processBlock (out, midi); }
+    check (std::isfinite (out.getMagnitude (0, 512)), "Clipper MIX");
+
+    // DRAG AUDIO und DRAG TAKE
+    {
+        auto f = p.exportRender();
+        std::unique_ptr<AudioFormatReader> r (WavAudioFormat().createReaderFor (f.createInputStream().release(), true));
+        const double expect = p.getData()->length() * 48000.0 / p.getData()->sampleRate;
+        check (r != nullptr && std::abs ((double) r->lengthInSamples - expect) < 2.0, "DRAG AUDIO: Loop-Laenge (gefaltet)");
+        if (r != nullptr)
+        {
+            AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&b, 0, (int) r->lengthInSamples, 0, true, true);
+            check (b.getMagnitude (0, b.getNumSamples()) > 0.05f, "DRAG AUDIO: klingt");
+            std::printf ("      Render %.2f s, Spitze %.2f\n", r->lengthInSamples / 48000.0, b.getMagnitude (0, b.getNumSamples()));
+        }
+        p.uiFoldTail = false;
+        auto f2 = p.exportRender();
+        std::unique_ptr<AudioFormatReader> r2 (WavAudioFormat().createReaderFor (f2.createInputStream().release(), true));
+        check (r2 != nullptr && r2->lengthInSamples > (int64) expect, "DRAG AUDIO: mit Fahne laenger");
+        p.uiFoldTail = true;
+        auto t = p.exportTake();
+        std::unique_ptr<AudioFormatReader> r3 (WavAudioFormat().createReaderFor (t.createInputStream().release(), true));
+        check (p.hasTake() && r3 != nullptr && r3->lengthInSamples > 48000, "DRAG TAKE");
+    }
+
+    // DRAG TAKE auf Taktgrenzen: 120 BPM, 2 Takte = 4 s
+    {
+        ChopProcessor t;
+        FakeHead head;
+        t.setPlayHead (&head);
+        t.setPlayConfigDetails (0, 2, 48000.0, 480);
+        t.prepareToPlay (48000.0, 480);
+        t.loadFile (loop);
+        t.apvts.getParameter ("bars")->setValueNotifyingHost (t.apvts.getParameter ("bars")->convertTo0to1 (1.0f));
+        AudioBuffer<float> o (2, 480); MidiBuffer mb;
+        head.ppq = 0.37;
+        for (int blk = 0; blk < 700; ++blk)   // 7 s
+        {
+            mb.clear();
+            if (blk % 25 == 0) mb.addEvent (MidiMessage::noteOn (1, 36 + blk % 8, (uint8) 100), 0);
+            t.processBlock (o, mb);
+            head.ppq += 480.0 / 48000.0 * 2.0;
+        }
+        auto f = t.exportTake();
+        std::unique_ptr<AudioFormatReader> r (WavAudioFormat().createReaderFor (f.createInputStream().release(), true));
+        check (r != nullptr && std::abs ((double) r->lengthInSamples - 4.0 * 48000.0) < 2.0, "DRAG TAKE: genau 2 Takte auf dem Raster");
+        t.setPlayHead (nullptr);
+    }
 
     // Zustand
     p.assignSliceToPad (5, 0);
