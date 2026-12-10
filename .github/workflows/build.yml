@@ -43,7 +43,10 @@ jobs:
           sleep 2
           auval -a | grep -i "Dkng" || true
           set -o pipefail
-          auval -strict -v aumu Chop Dkng | tail -40
+          auval -strict -v aumu Chop Dkng > auval.txt 2>&1 && R=0 || R=$?
+          grep -n -iE -B4 -A4 "error|warning|fail" auval.txt | grep -v 'Render should fail' | head -120 || true
+          tail -25 auval.txt
+          exit $R
 
       - name: Import Developer ID certificates
         if: env.HAVE_CERT == 'true'
