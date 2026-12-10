@@ -922,6 +922,14 @@ void ChopEditor::timerCallback()
         else if (p->glow > 0.0f) { p->glow = p->glow < 0.02f ? 0.0f : p->glow * 0.84f; p->repaint(); }
     }
     updateSnapButton();
+    // Fader der Pads, die gerade spielen, leuchten mit
+    for (int i = 0; i < 8; ++i)
+    {
+        auto& sl = strips[i]->vol->slider;
+        const float gl = pads[proc.uiBank * 8 + i]->glow;
+        const float old = (float) sl.getProperties().getWithDefault ("glow", 0.0f);
+        if (std::abs (gl - old) > 0.005f) { sl.getProperties().set ("glow", gl); sl.repaint(); }
+    }
     if (undoMode && ! mixerAtDefaults())
     {
         undoMode = false;

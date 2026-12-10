@@ -6,6 +6,7 @@ Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP
 - Snapshots on **MIDI notes from C3**: switch grooves live, DRAG TAKE records it
 - **DEPTH**: how strong the volume pattern is, relative, so your own fader moves stay
 - **LINK**: couples channel 1 with 9, 2 with 10 and so on, every control on both banks
+- Faders light up when their pad plays, like a running light, so you see which fader belongs to which hit
 
 ### v1.1.0
 - **DRAG AUDIO**: renders the loop through mixer, sends, transient, delay, room and clipper and lets you drag it as WAV into an audio track. Delay and room tails are folded into the loop start so it loops seamlessly (switch it off in the settings menu)

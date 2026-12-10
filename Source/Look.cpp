@@ -132,17 +132,29 @@ void ChopLook::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float 
     g.fillRoundedRectangle (slot, 3.0f);
     g.setColour (Colours::black.withAlpha (0.6f));
     g.drawRoundedRectangle (slot, 3.0f, 1.0f);
-    // Kappe mit blauem Querbalken
+    // Aufleuchten, wenn das Pad spielt: Schlitz unter der Kappe und Schein um die Kappe
+    const float glow = (float) s.getProperties().getWithDefault ("glow", 0.0f);
     auto cap = Rectangle<float> (capW, capH).withCentre ({ cx, pos });
+    if (glow > 0.01f)
+    {
+        auto lit = Rectangle<float> (cx - 2.0f, pos, 4.0f, bottom - pos);
+        g.setColour (T.blue.withAlpha (0.75f * glow));
+        g.fillRoundedRectangle (lit, 2.0f);
+        for (int k = 3; k >= 1; --k)
+        {
+            g.setColour (T.blue.withAlpha (0.13f * glow));
+            g.fillRoundedRectangle (cap.expanded (3.0f * (float) k), 4.0f + 2.0f * (float) k);
+        }
+    }
     g.setColour (Colours::black.withAlpha (0.5f));
     g.fillRoundedRectangle (cap.translated (0.0f, 2.0f), 3.0f);
     g.setGradientFill (ColourGradient (T.knobBody.brighter (0.5f), 0, cap.getY(), T.knobBody.darker (0.5f), 0, cap.getBottom(), false));
     g.fillRoundedRectangle (cap, 3.0f);
     g.setColour (Colours::white.withAlpha (s.isMouseOverOrDragging() ? 0.25f : 0.12f));
     g.drawRoundedRectangle (cap.reduced (0.5f), 3.0f, 0.8f);
-    g.setColour (T.blue.withAlpha (0.35f * T.glowScale + 0.1f));
+    g.setColour (T.blue.withAlpha (jmin (1.0f, 0.35f * T.glowScale + 0.1f + 0.6f * glow)));
     g.fillRect (cap.getX() + 2.0f, cap.getCentreY() - 2.5f, cap.getWidth() - 4.0f, 5.0f);
-    g.setColour (T.blue);
+    g.setColour (T.blue.interpolatedWith (Colours::white, 0.55f * glow));
     g.fillRect (cap.getX() + 3.0f, cap.getCentreY() - 1.0f, cap.getWidth() - 6.0f, 2.0f);
 }
 
