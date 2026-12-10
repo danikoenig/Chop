@@ -652,6 +652,7 @@ void ChopEditor::showSettings()
     const auto names = ChopColours::themeNames();
     for (int i = 0; i < names.size(); ++i)
         m.addItem (i + 1, names[i], true, i == themeIdx);
+    m.addItem (60, "Init (empty sample slot, all settings back)");
     m.addSeparator();
     m.addSectionHeader ("DRAG AUDIO");
     m.addItem (50, "Fold delay and room tails into the loop", true, proc.uiFoldTail);
@@ -660,6 +661,7 @@ void ChopEditor::showSettings()
     {
         if (safe == nullptr || r <= 0) return;
         if (r == 50) safe->proc.uiFoldTail = ! safe->proc.uiFoldTail;
+        else if (r == 60) { safe->proc.initAll(); safe->selSlice = 0; safe->undoMode = false; safe->refreshAll(); safe->repaint(); }
         else safe->setParam ("theme", (float) (r - 1));
     });
 }
@@ -876,12 +878,34 @@ void ChopEditor::openFileChooser()
     {
         if (safe == nullptr) return;
         auto f = fc.getResult();
-        if (f.existsAsFile() && safe->proc.loadFile (f)) { safe->selSlice = 0; safe->refreshAll(); }
+        if (f.existsAsFile() && safe->proc.loadFile (f, true)) { safe->selSlice = 0; safe->refreshAll(); }
     });
+}
+
+Rectangle<int> ChopEditor::ejectRect() const { return { displayR.getRight() - 12 - 32, displayR.getY() + 16, 26, 26 }; }
+
+void ChopEditor::Content::mouseMove (const MouseEvent& e)
+{
+    const bool o = ed.proc.getData() != nullptr && ed.ejectRect().contains (e.getPosition());
+    if (o != ed.isMouseOverEject) { ed.isMouseOverEject = o; repaint (ed.ejectRect()); }
+    setMouseCursor (o ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+}
+
+void ChopEditor::Content::mouseExit (const MouseEvent&)
+{
+    if (ed.isMouseOverEject) { ed.isMouseOverEject = false; repaint (ed.ejectRect()); }
 }
 
 void ChopEditor::Content::mouseDown (const MouseEvent& e)
 {
+    // X im Display: Sample entfernen
+    if (ed.proc.getData() != nullptr && ed.ejectRect().contains (e.getPosition()))
+    {
+        ed.proc.unloadSample();
+        ed.selSlice = 0;
+        ed.refreshAll();
+        return;
+    }
     // Klick auf Dateiname im Display: neuen Loop laden
     if (Rectangle<int> (displayR.getX() + 12, displayR.getY() + 16, 300, 26).contains (e.getPosition()))
         ed.openFileChooser();
@@ -897,7 +921,7 @@ bool ChopEditor::isInterestedInFileDrag (const StringArray& files)
 void ChopEditor::filesDropped (const StringArray& files, int, int)
 {
     for (auto& f : files)
-        if (proc.loadFile (File (f))) { selSlice = 0; refreshAll(); return; }
+        if (proc.loadFile (File (f), true)) { selSlice = 0; refreshAll(); return; }
 }
 
 void ChopEditor::refreshAll()
@@ -1033,7 +1057,19 @@ void ChopEditor::paintContent (Graphics& g)
             const bool tr = proc.apvts.getRawParameterValue ("mode")->load() < 0.5f;
             info = (d ? String ((int) d->slices.size()) : String ("0")) + " SLICES  ·  " + (tr ? "TRANSIENT" : "GRID");
         }
-        g.drawText (info, row, Justification::centredRight, true);
+        if (d != nullptr)
+        {
+            // Auswerfen
+            auto xr = ejectRect().toFloat();
+            const bool over = isMouseOverEject;
+            g.setColour (over ? T.acc : T.textDim);
+            const float k = 4.0f;
+            g.drawLine (xr.getCentreX() - k, xr.getCentreY() - k, xr.getCentreX() + k, xr.getCentreY() + k, 1.6f);
+            g.drawLine (xr.getCentreX() + k, xr.getCentreY() - k, xr.getCentreX() - k, xr.getCentreY() + k, 1.6f);
+            g.drawText (info, row.withTrimmedRight (24.0f), Justification::centredRight, true);
+        }
+        else
+            g.drawText (info, row, Justification::centredRight, true);
     }
 
     // Slice

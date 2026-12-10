@@ -208,6 +208,47 @@ int main()
     check (qd && qd->padSlice[0] == 5, "Zustand: Pad-Zuordnung");
     check (std::abs (q.apvts.getRawParameterValue ("c1_dly")->load() - 0.6f) < 0.01f, "Zustand: Parameter");
 
+    // 1.2.1: Eject, Init, BARS-Erkennung
+    {
+        ChopProcessor r;
+        r.prepareToPlay (48000.0, 512);
+        r.setHostBpm (96.0 * 2.0);
+        auto* bp = r.apvts.getParameter ("bars");
+        // gleich laute Schlaege (Shaker): SENSITIVITY muss trotzdem wirken
+        {
+            juce::AudioBuffer<float> sh (1, 96000);
+            sh.clear();
+            juce::Random rnd (7);
+            for (int h = 0; h < 16; ++h)
+                for (int i = 0; i < 1500; ++i)
+                    sh.setSample (0, h * 6000 + i, (rnd.nextFloat() * 2.0f - 1.0f) * std::exp (-i / 300.0f) * 0.8f);
+            auto an = Slicer::analyse (sh, 48000.0);
+            Slicer::Settings s0; s0.transientMode = true; s0.sensitivity = 0.0f;
+            Slicer::Settings s1 = s0; s1.sensitivity = 0.25f;
+            Slicer::Settings s2 = s0; s2.sensitivity = 1.0f;
+            auto a = Slicer::computeSlices (sh, 48000.0, an, s0);
+            auto b = Slicer::computeSlices (sh, 48000.0, an, s1);
+            auto c = Slicer::computeSlices (sh, 48000.0, an, s2);
+            std::printf ("      Shaker: %d / %d / %d Slices\n", (int) a.size(), (int) b.size(), (int) c.size());
+            check (a.size() < b.size() && b.size() < c.size(), "1.2.1: SENSITIVITY bei gleich lauten Schlaegen");
+            bool quarter = true;
+            for (int q : a) if (q % 24000 > 200 && q % 24000 < 23800) quarter = false;
+            check (quarter, "1.2.1: wenige Slices landen auf den Vierteln");
+        }
+        check (r.loadFile (loop, true), "1.2.1: Laden mit BARS-Erkennung");
+        std::printf ("      BARS-Index %d, Loop %.1f BPM\n", (int) bp->convertFrom0to1 (bp->getValue()), r.getLoopBpm());
+        check (std::abs (r.getLoopBpm() - 192.0) < 1.0, "1.2.1: BARS passt zum Host-Tempo");
+        r.unloadSample();
+        check (r.getData() == nullptr, "1.2.1: Sample ausgeworfen");
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mm; mm.addEvent (juce::MidiMessage::noteOn (1, 36, 1.0f), 0);
+        r.processBlock (b, mm);
+        check (b.getMagnitude (0, 512) == 0.0f, "1.2.1: leerer Slot bleibt still");
+        r.loadFile (loop);
+        r.apvts.getParameter ("c1_dly")->setValueNotifyingHost (0.8f);
+        r.initAll();
+        check (r.getData() == nullptr && r.apvts.getRawParameterValue ("c1_dly")->load() < 0.01f, "1.2.1: INIT leert Slot und Regler");
+    }
+
     // 1.2.0: Snapshots, DEPTH, LINK
     {
         ChopProcessor g;

@@ -32,8 +32,9 @@ CONTENT = {
   ]),
   ("#ff9a4d", "SLICE", [
     ("MODE", "TRANSIENT cuts at the hits. GRID cuts into equal parts."),
-    ("SENSITIVITY", "TRANSIENT only: more sensitivity, more slices (max. 16, the strongest hits first)."),
-    ("BARS", "Length of the loop: 1, 2, 4 or 8 bars. Gives the original tempo and the MIDI export."),
+    ("SENSITIVITY", "TRANSIENT only: more sensitivity, more slices. Low values give few slices (from 4), from the middle up to 16. With evenly loud hits (shaker, hats) the ones on the beat win."),
+    ("BARS", "Length of the loop: 1, 2, 4 or 8 bars. Gives the original tempo and the MIDI export. When you load a loop, CHOP picks the value that fits the host tempo."),
+    ("EJECT", "The × in the display removes the sample. The slot is empty, the mixer stays."),
     ("SLICES / SNAP", "GRID only: 4, 8 or 16 slices. SNAP moves each cut to the nearest hit, good for loops with swing."),
   ]),
   ("#ff9a4d", "PADS", [
@@ -65,7 +66,7 @@ CONTENT = {
     ("OUTPUT", "GAIN and a meter."),
   ]),
   ("#4d8dff", "SETTINGS", [
-    ("THEME", "Three-line button top right: Init, Light Gray, Dark, Colorblind. Also the switch for folding the tails in DRAG AUDIO."),
+    ("THEME", "Three-line button top right: Init, Light Gray, Dark, Colorblind. Also the switch for folding the tails in DRAG AUDIO, and <b>Init</b> below it: empty sample slot, all settings back to start."),
   ]),
  ],
  "recipes": [
@@ -108,8 +109,9 @@ CONTENT = {
   ]),
   ("#ff9a4d", "SLICE", [
     ("MODE", "TRANSIENT schneidet an den Schlägen. GRID schneidet in gleiche Teile."),
-    ("SENSITIVITY", "Nur TRANSIENT: mehr Sensitivity, mehr Slices (max. 16, die stärksten Schläge zuerst)."),
-    ("BARS", "Länge des Loops: 1, 2, 4 oder 8 Takte. Ergibt das Original-Tempo und den MIDI-Export."),
+    ("SENSITIVITY", "Nur TRANSIENT: mehr Sensitivity, mehr Slices. Tiefe Werte geben wenige Slices (ab 4), ab der Mitte bis 16. Bei gleich lauten Schlägen (Shaker, Hats) gewinnen die auf dem Beat."),
+    ("BARS", "Länge des Loops: 1, 2, 4 oder 8 Takte. Ergibt das Original-Tempo und den MIDI-Export. Beim Laden wählt CHOP den Wert, der zum Host-Tempo passt."),
+    ("AUSWERFEN", "Das × im Display wirft den Sample aus. Der Slot ist leer, der Mixer bleibt."),
     ("SLICES / SNAP", "Nur GRID: 4, 8 oder 16 Slices. SNAP schiebt jeden Schnitt auf den nächsten Schlag, gut für Loops mit Swing."),
   ]),
   ("#ff9a4d", "PADS", [
@@ -141,7 +143,7 @@ CONTENT = {
     ("OUTPUT", "GAIN und Pegelanzeige."),
   ]),
   ("#4d8dff", "SETTINGS", [
-    ("THEME", "Drei-Linien-Button oben rechts: Init, Light Gray, Dark, Colorblind. Dort auch der Schalter für das Falten der Fahnen bei DRAG AUDIO."),
+    ("THEME", "Drei-Linien-Button oben rechts: Init, Light Gray, Dark, Colorblind. Dort auch der Schalter für das Falten der Fahnen bei DRAG AUDIO und darunter <b>Init</b>: Sample-Slot leer, alle Einstellungen auf Anfang."),
   ]),
  ],
  "recipes": [

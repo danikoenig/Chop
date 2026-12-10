@@ -1,6 +1,12 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.2.0
+### New in v1.2.1
+- **SENSITIVITY** now also works on loops with evenly loud hits (shaker, hats): low values give few slices (from 4), from the middle up to 16. With equal hits the ones on the beat win
+- **×** in the display removes the sample, the slot is empty again
+- **Init** in the settings menu: empty slot, all settings back to start
+- **BARS** is set on load to fit the host tempo
+
+### v1.2.0
 - **SNAPSHOTS**: pop-up in the mixer with 6 volume grooves (STRAIGHT, DOWNBEAT, OFFBEAT, SHUFFLE, LAID BACK, GHOST). Each fader is set by where its slice sits in the beat, so accents give a swing feel without moving the timing
 - Save your own snapshots: faders, gain, color, sends, mute groups, delay and room. Stored on your Mac, available in every project. Undo and delete in the same menu
 - Snapshots on **MIDI notes from C3**: switch grooves live, DRAG TAKE records it

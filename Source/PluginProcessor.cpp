@@ -403,7 +403,7 @@ juce::File ChopProcessor::cacheDir()
     return d;
 }
 
-bool ChopProcessor::loadFile (const File& f)
+bool ChopProcessor::loadFile (const File& f, bool guessBars)
 {
     std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (f));
     if (reader == nullptr || reader->lengthInSamples < 64)
@@ -432,6 +432,20 @@ bool ChopProcessor::loadFile (const File& f)
     d->name = f.getFileNameWithoutExtension();
     d->path = stored.getFullPathName();
     analysis = Slicer::analyse (*buf, d->sampleRate);
+    if (guessBars && hostBpm.load() > 20.0)
+    {
+        // BARS so waehlen, dass das Loop-Tempo am naechsten beim Host-Tempo liegt
+        const double secs = (double) buf->getNumSamples() / d->sampleRate;
+        int best = 0; double bestErr = 1.0e9;
+        for (int k = 0; k < 4; ++k)
+        {
+            const double bpm = (1 << k) * 4.0 * 60.0 / secs;
+            const double err = std::abs (std::log (bpm / hostBpm.load()));
+            if (err < bestErr) { bestErr = err; best = k; }
+        }
+        if (bestErr < 0.2)   // nur bei klarer Uebereinstimmung (rund 20 %)
+            if (auto* pb = apvts.getParameter ("bars")) pb->setValueNotifyingHost (pb->convertTo0to1 ((float) best));
+    }
     Slicer::Settings s;
     s.transientMode = pMode->load() < 0.5f;
     s.sensitivity = pSens->load();
@@ -449,6 +463,27 @@ std::shared_ptr<const SampleData> ChopProcessor::getData() const
 {
     SpinLock::ScopedLockType sl (dataLock);
     return data;
+}
+
+void ChopProcessor::unloadSample()
+{
+    haveSettings = false;
+    publish (nullptr);
+}
+
+void ChopProcessor::initAll()
+{
+    unloadSample();
+    {
+        Guard g;
+        for (auto* prm : getParameters())
+            if (auto* rp = dynamic_cast<RangedAudioParameter*> (prm))
+                if (rp->getParameterID() != "theme") rp->setValueNotifyingHost (rp->getDefaultValue());
+    }
+    currentSnap.store (-1);
+    currentSnapName = {};
+    snapEdited.store (false);
+    haveUndo.store (false);
 }
 
 void ChopProcessor::publish (std::shared_ptr<SampleData> d)

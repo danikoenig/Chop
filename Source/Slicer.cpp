@@ -103,15 +103,38 @@ std::vector<int> computeSlices (const juce::AudioBuffer<float>& audio, double sa
         out.push_back (0);
         if (! an.peaks.empty())
         {
+            const float sens = juce::jlimit (0.0f, 1.0f, s.sensitivity);
             const float maxS = an.peakStrength.front();
-            const float thr = maxS * 0.6f * std::pow (0.02f / 0.6f, juce::jlimit (0.0f, 1.0f, s.sensitivity));
-            for (size_t i = 0; i < an.peaks.size() && (int) out.size() < maxSlices; ++i)
+            const float thr = maxS * 0.6f * std::pow (0.02f / 0.6f, sens);
+            // Untere Haelfte begrenzt auch die Anzahl: 0 = 4 Slices, ab 0.5 = 16.
+            // Sonst gibt ein Loop mit gleich lauten Schlaegen (Shaker, Hats) immer 16.
+            const int cap = juce::jlimit (2, maxSlices, (int) std::lround (4.0f + 24.0f * sens));
+            // Kandidaten ueber der Schwelle, gleich starke nach Taktposition ordnen (Eins, Halbe, Viertel ...)
+            struct C { int pos; float score; };
+            std::vector<C> cand;
+            for (size_t i = 0; i < an.peaks.size(); ++i)
             {
                 if (an.peakStrength[i] < thr) break;
                 const int p = an.peaks[i];
+                const float db = juce::Decibels::gainToDecibels (an.peakStrength[i] / maxS, -100.0f);
+                const double f = (double) p / (double) n;
+                int metric = 0;
+                for (int k = 0; k <= 6; ++k)
+                {
+                    const double x = f * (double) (1 << k);
+                    if (std::abs (x - std::round (x)) < 0.015 * (double) (1 << k)) { metric = 7 - k; break; }
+                }
+                // je Rasterstufe 1.5 dB Bonus: bei fast gleich lauten Schlaegen gewinnen Viertel vor Achteln
+                cand.push_back ({ p, db + 1.5f * (float) metric });
+            }
+            std::stable_sort (cand.begin(), cand.end(), [] (const C& a, const C& b)
+            { return a.score > b.score; });
+            for (auto& c : cand)
+            {
+                if ((int) out.size() >= cap) break;
                 bool ok = true;
-                for (int q : out) if (std::abs (q - p) < minGap) { ok = false; break; }
-                if (ok) out.push_back (p);
+                for (int q : out) if (std::abs (q - c.pos) < minGap) { ok = false; break; }
+                if (ok) out.push_back (c.pos);
             }
         }
     }

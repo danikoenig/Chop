@@ -171,6 +171,8 @@ private:
         explicit Content (ChopEditor& e) : ed (e) {}
         void paint (juce::Graphics& g) override { ed.paintContent (g); }
         void mouseDown (const juce::MouseEvent&) override;
+        void mouseMove (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
         ChopEditor& ed;
     };
     void paintContent (juce::Graphics&);
@@ -185,6 +187,8 @@ private:
     void doReset();
     bool mixerAtDefaults();
     void showSnapMenu();
+    juce::Rectangle<int> ejectRect() const;
+    bool isMouseOverEject = false;
     void askSnapshotName();
     void updateSnapButton();
     void layout();

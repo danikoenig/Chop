@@ -99,13 +99,16 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     // Sample und Slices (Message-Thread)
-    bool loadFile (const juce::File& f);
+    bool loadFile (const juce::File& f, bool guessBars = false);   // guessBars: BARS nach Host-Tempo waehlen
+    void unloadSample();                                          // Sample-Slot leeren
+    void initAll();                                               // alles auf Anfang, ohne Sample
     std::shared_ptr<const SampleData> getData() const;
     void setSlices (std::vector<int> starts, bool keepPadMap);   // manuelle Marker
     void assignSliceToPad (int slice, int pad);
     void reslice();                                               // nach Mode / Sensitivity / Slices / Snap
     double getLoopBpm() const;
     double getHostBpm() const { return hostBpm.load(); }
+    void setHostBpm (double b) { hostBpm.store (b); }
 
     // Spielen aus der Oberflaeche
     void triggerPad (int pad, float velocity = 1.0f);
