@@ -219,6 +219,7 @@ int main()
         g.reslice();
         auto real = [&] (const char* id) { auto* q = g.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
         auto set  = [&] (const char* id, float v) { auto* q = g.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        auto hand = [&] (const char* id, float v) { auto* q = g.apvts.getParameter (id); q->beginChangeGesture(); q->setValueNotifyingHost (q->convertTo0to1 (v)); q->endChangeGesture(); };
         auto near = [] (float a, float b) { return std::abs (a - b) < 0.05f; };
         auto l = g.getSnapshots();
         check (l && l->size() >= 6 && (*l)[1].name == "DOWNBEAT", "Snapshots: 6 Grooves");
@@ -233,12 +234,14 @@ int main()
         g.undoSnapshot();
         check (near (real ("c2_vol"), 0.0f) && g.currentSnap.load() == -1, "Snapshot rueckgaengig");
 
-        set ("link", 1.0f);
-        set ("c2_vol", -10.0f);
-        set ("c12_rm", 0.4f);
+        hand ("link", 1.0f);
+        hand ("c2_vol", -10.0f);
+        hand ("c12_rm", 0.4f);
         check (near (real ("c10_vol"), -10.0f) && near (real ("c4_rm"), 0.4f), "LINK koppelt A und B");
-        set ("link", 0.0f);
-        set ("c2_vol", -20.0f);
+        set ("c3_vol", -30.0f);
+        check (near (real ("c11_vol"), 0.0f), "LINK: Automation bleibt pro Kanal");
+        hand ("link", 0.0f);
+        hand ("c2_vol", -20.0f);
         check (near (real ("c10_vol"), -10.0f), "LINK aus: getrennt");
 
         // eigener Snapshot

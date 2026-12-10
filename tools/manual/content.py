@@ -55,7 +55,7 @@ CONTENT = {
     ("SNAPSHOTS", "Pop-up with 6 grooves made only with volume (STRAIGHT, DOWNBEAT, OFFBEAT, SHUFFLE, LAID BACK, GHOST). A groove sets each fader by where its slice sits in the beat (1, e, &, a), so loud-soft-medium accents give a swing feel without moving the timing. <b>Save snapshot</b> stores your own: faders, gain, color, sends, mute groups, delay and room. Undo, delete and the snapshot folder are in the same menu. A * after the name means you changed something since."),
     ("MIDI NOTES", "Snapshots also sit on MIDI notes from C3 up, in the order of the menu (C3 STRAIGHT, C#3 DOWNBEAT and so on). Switch grooves live; DRAG TAKE records it."),
     ("DEPTH", "How strong the volume pattern is: 100 % = full, 0 % = all faders at 0 dB. Works relative, so your own fader moves stay."),
-    ("LINK", "Couples channel 1 with 9, 2 with 10 and so on: every control moves on both banks. When you switch it on, bank B takes the values of bank A. Made for loops where pads 9-16 repeat pads 1-8."),
+    ("LINK", "Couples channel 1 with 9, 2 with 10 and so on: every control moves on both banks. When you switch it on, bank B takes the values of bank A. Made for loops where pads 9-16 repeat pads 1-8. It couples what you move by hand; DAW automation stays per channel."),
   ]),
   ("#ff9a4d", "EFFECTS", [
     ("TRANSIENT", "ATTACK and SUSTAIN from -100 to +100 for all pads, computed per hit. ON switches it."),
@@ -131,7 +131,7 @@ CONTENT = {
     ("SNAPSHOTS", "Pop-up mit 6 Grooves nur aus Lautstärke (STRAIGHT, DOWNBEAT, OFFBEAT, SHUFFLE, LAID BACK, GHOST). Ein Groove stellt jeden Fader danach, wo seine Slice im Schlag liegt (1, e, &, a). So entsteht mit laut-leise-mittel ein Swing-Gefühl, ohne das Timing zu verschieben. <b>Save snapshot</b> speichert deinen eigenen: Fader, Gain, Color, Sends, Mute Groups, Delay und Room. Rückgängig, Löschen und der Snapshot-Ordner sind im selben Menü. Ein * nach dem Namen heisst: seither verändert."),
     ("MIDI-NOTEN", "Die Snapshots liegen auch auf MIDI-Noten ab C3, in der Reihenfolge des Menüs (C3 STRAIGHT, C#3 DOWNBEAT usw.). So wechselst du live, DRAG TAKE nimmt es auf."),
     ("DEPTH", "Wie stark das Lautstärke-Muster wirkt: 100 % = voll, 0 % = alle Fader auf 0 dB. Wirkt relativ, deine eigenen Fader-Änderungen bleiben."),
-    ("LINK", "Koppelt Kanal 1 mit 9, 2 mit 10 usw.: Jeder Regler bewegt sich auf beiden Bänken. Beim Einschalten übernimmt Bank B die Werte von Bank A. Gedacht für Loops, in denen die Pads 9-16 die Pads 1-8 wiederholen."),
+    ("LINK", "Koppelt Kanal 1 mit 9, 2 mit 10 usw.: Jeder Regler bewegt sich auf beiden Bänken. Beim Einschalten übernimmt Bank B die Werte von Bank A. Gedacht für Loops, in denen die Pads 9-16 die Pads 1-8 wiederholen. Gekoppelt wird, was du von Hand bewegst, DAW-Automation bleibt pro Kanal."),
   ]),
   ("#ff9a4d", "EFFEKTE", [
     ("TRANSIENT", "ATTACK und SUSTAIN von -100 bis +100 für alle Pads, pro Schlag gerechnet. ON schaltet ihn."),

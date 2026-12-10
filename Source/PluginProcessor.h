@@ -151,6 +151,13 @@ private:
     static float getReal (juce::RangedAudioParameter* p) { return p->convertFrom0to1 (p->getValue()); }
     void publishSnapshots (std::shared_ptr<const SnapList> l);
 
+    struct GestureWatch : juce::AudioProcessorParameter::Listener
+    {
+        std::unique_ptr<std::atomic<bool>[]> on;
+        void parameterValueChanged (int, float) override {}
+        void parameterGestureChanged (int i, bool s) override { on[(size_t) i].store (s); }
+    } gestures;
+    bool inGesture (juce::RangedAudioParameter* p) const { return gestures.on[(size_t) p->getParameterIndex()].load(); }
     std::array<std::array<juce::RangedAudioParameter*, 6>, ChopIds::numPads> chParam {};
     std::array<juce::RangedAudioParameter*, 9> fxParam {};
     juce::RangedAudioParameter *linkParam = nullptr, *depthParam = nullptr;

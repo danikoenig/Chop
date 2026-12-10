@@ -79,8 +79,13 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
     l.add (std::make_unique<AudioParameterChoice> (pid ("theme"), "Theme", StringArray { "Init", "Light Gray", "Dark", "Colorblind" }, 0));
     // 1.2.0
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 2 }, "Link A and B", false));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gr_depth", 2 }, "Snapshot Depth", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
-                                                  AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    struct MetaFloat : AudioParameterFloat   // DEPTH verstellt die Fader
+    {
+        using AudioParameterFloat::AudioParameterFloat;
+        bool isMetaParameter() const override { return true; }
+    };
+    l.add (std::make_unique<MetaFloat> (ParameterID { "gr_depth", 2 }, "Snapshot Depth", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
+                                        AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     return l;
 }
 
@@ -111,6 +116,10 @@ ChopProcessor::ChopProcessor()
             apvts.addParameterListener (ch (i, cw[k]), this);
         }
     for (int k = 0; k < 9; ++k) fxParam[(size_t) k] = apvts.getParameter (fw[k]);
+    const int np = getParameters().size();
+    gestures.on.reset (new std::atomic<bool>[(size_t) np]);
+    for (int i = 0; i < np; ++i) gestures.on[(size_t) i].store (false);
+    for (auto* prm : getParameters()) prm->addListener (&gestures);
     linkParam = apvts.getParameter ("link");
     depthParam = apvts.getParameter ("gr_depth");
     apvts.addParameterListener ("link", this);
@@ -122,6 +131,7 @@ ChopProcessor::ChopProcessor()
 ChopProcessor::~ChopProcessor()
 {
     stopTimer();
+    for (auto* prm : getParameters()) prm->removeListener (&gestures);
     apvts.removeParameterListener ("link", this);
     apvts.removeParameterListener ("gr_depth", this);
     static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
@@ -139,7 +149,7 @@ void ChopProcessor::parameterChanged (const String& id, float value)
     Guard g;
     if (id == "link")
     {
-        if (value > 0.5f)   // Bank B uebernimmt Bank A
+        if (value > 0.5f && inGesture (linkParam))   // Bank B uebernimmt Bank A (nur beim Einschalten von Hand)
             for (int i = 0; i < 8; ++i)
                 for (int k = 0; k < 6; ++k)
                     chParam[(size_t) i + 8][(size_t) k]->setValueNotifyingHost (chParam[(size_t) i][(size_t) k]->getValue());
@@ -168,10 +178,17 @@ void ChopProcessor::parameterChanged (const String& id, float value)
     int k = 0;
     while (k < 6 && chParam[(size_t) c][(size_t) k]->getParameterID() != id) ++k;
     if (k == 6) return;
+    // LINK koppelt nur Bewegungen von Hand (Oberflaeche, Controller), keine Automation
+    if (! inGesture (chParam[(size_t) c][(size_t) k])) return;
     const int partner = c < 8 ? c + 8 : c - 8;
     auto* src = chParam[(size_t) c][(size_t) k];
     auto* dst = chParam[(size_t) partner][(size_t) k];
-    if (std::abs (dst->getValue() - src->getValue()) > 1.0e-6f) dst->setValueNotifyingHost (src->getValue());
+    if (std::abs (dst->getValue() - src->getValue()) > 1.0e-6f)
+    {
+        dst->beginChangeGesture();
+        dst->setValueNotifyingHost (src->getValue());
+        dst->endChangeGesture();
+    }
 }
 
 void ChopProcessor::applySnapshot (const ChopSnapshot& s, int index, const SampleData* d)
