@@ -58,7 +58,19 @@ struct SampleData
     int sliceEnd (int s) const { return s + 1 < (int) slices.size() ? slices[(size_t) s + 1] : length(); }
 };
 
-class ChopProcessor : public juce::AudioProcessor, private juce::Timer
+// Mixer-Snapshot: entweder ein eingebauter Groove (nur Fader, nach Position im Schlag)
+// oder ein eigener Snapshot (alle 16 Kanaele plus Delay und Room)
+struct ChopSnapshot
+{
+    juce::String name;
+    bool groove = false;
+    std::array<float, 4> pattern {};                                   // dB auf 1, e, &, a
+    std::array<std::array<float, 6>, ChopIds::numPads> ch {};          // color, dly, rm, gain, vol, grp (echte Werte)
+    std::array<float, 9> fx {};                                        // dl_time, dl_fb, dl_tone, dl_ret, dl_pp, rm_size, rm_decay, rm_tone, rm_ret
+};
+
+class ChopProcessor : public juce::AudioProcessor, private juce::Timer,
+                      private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     ChopProcessor();
@@ -107,6 +119,21 @@ public:
     bool hasTake() const { return takeWritten.load() > 0; }
     void setOfflineBpm (double bpm) { forcedBpm.store (bpm); }
 
+    // Snapshots (Message-Thread, ausser recall per MIDI-Note)
+    static constexpr int snapFirstNote = 60;    // C3
+    using SnapList = std::vector<ChopSnapshot>;
+    std::shared_ptr<const SnapList> getSnapshots() const;
+    void reloadSnapshots();
+    bool saveSnapshot (const juce::String& name);
+    void deleteSnapshot (const juce::String& name);
+    void recallSnapshot (int index);
+    bool canUndoSnapshot() const { return haveUndo.load(); }
+    void undoSnapshot();
+    static juce::File snapshotDir();
+    std::atomic<int> currentSnap { -1 };
+    std::atomic<bool> snapEdited { false };
+    juce::String currentSnapName;
+
     // Anzeige
     std::array<std::atomic<int>, ChopIds::numPads> padHits {};
     std::atomic<float> outPeakL { 0.0f }, outPeakR { 0.0f };
@@ -118,6 +145,22 @@ public:
 
 private:
     void timerCallback() override;
+    void parameterChanged (const juce::String& id, float value) override;
+    void applySnapshot (const ChopSnapshot& s, int index, const SampleData* d);
+    static void setReal (juce::RangedAudioParameter* p, float v) { p->setValueNotifyingHost (p->convertTo0to1 (v)); }
+    static float getReal (juce::RangedAudioParameter* p) { return p->convertFrom0to1 (p->getValue()); }
+    void publishSnapshots (std::shared_ptr<const SnapList> l);
+
+    std::array<std::array<juce::RangedAudioParameter*, 6>, ChopIds::numPads> chParam {};
+    std::array<juce::RangedAudioParameter*, 9> fxParam {};
+    juce::RangedAudioParameter *linkParam = nullptr, *depthParam = nullptr;
+    mutable juce::SpinLock snapsLock;
+    std::shared_ptr<const SnapList> snaps, snapsAudio;
+    std::vector<std::shared_ptr<const SnapList>> snapsKeep;   // nie auf dem Audio-Thread freigeben
+    std::array<float, ChopIds::numPads> curTarget {};
+    std::atomic<float> appliedDepth { 1.0f };
+    std::array<float, ChopIds::numPads * 6 + 9> undoVals {};
+    std::atomic<bool> haveUndo { false };
     void publish (std::shared_ptr<SampleData> d);
     static juce::File cacheDir();
 

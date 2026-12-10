@@ -478,6 +478,15 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     content.addAndMakeVisible (resetBtn);
     content.addAndMakeVisible (bankA);
     content.addAndMakeVisible (bankB);
+    snapBtn.onClick = [this] { showSnapMenu(); };
+    snapBtn.setTooltip ("Grooves and your own mixer snapshots. Also on MIDI notes from C3");
+    content.addAndMakeVisible (snapBtn);
+    depthKnob = std::make_unique<ParamKnob> (*this, "DEPTH", true, true);
+    depthKnob->side = true;
+    depthKnob->bind (P ("gr_depth"));
+    content.addAndMakeVisible (*depthKnob);
+    linkLed = std::make_unique<LedButton> (*this, P ("link"), "LINK");
+    content.addAndMakeVisible (*linkLed);
     for (int i = 0; i < 8; ++i)
     {
         auto* s = strips.add (new ChannelStrip (*this));
@@ -523,6 +532,7 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     setResizeLimits (W / 2, H / 2, W * 3 / 2, H * 3 / 2);
     setSize (roundToInt (W * 0.8f), roundToInt (H * 0.8f));
     refreshAll();
+    updateSnapButton();
     startTimerHz (30);
 }
 
@@ -570,6 +580,9 @@ void ChopEditor::layout()
     resetBtn.setBounds (mixerR.getX() + 14, mixerR.getY() + 18, 110, 24);
     bankB.setBounds (mixerR.getRight() - 14 - 80, mixerR.getY() + 18, 80, 24);
     bankA.setBounds (bankB.getX() - 3 - 80, mixerR.getY() + 18, 80, 24);
+    snapBtn.setBounds (resetBtn.getRight() + 10, mixerR.getY() + 18, 150, 24);
+    depthKnob->setBounds (snapBtn.getRight() + 10, mixerR.getY() + 12, 84, 36);
+    linkLed->setBounds (bankA.getX() - 12 - 66, mixerR.getY() + 18, 66, 24);
     for (int i = 0; i < 8; ++i)
     {
         auto* s = strips[i];
@@ -747,6 +760,80 @@ void ChopEditor::doReset()
 }
 
 //==============================================================================
+void ChopEditor::updateSnapButton()
+{
+    String t = "SNAPSHOTS";
+    auto l = proc.getSnapshots();
+    const int cs = proc.currentSnap.load();
+    if (l != nullptr && isPositiveAndBelow (cs, (int) l->size()))
+        t = (*l)[(size_t) cs].name + (proc.snapEdited.load() ? " *" : "");
+    if (t != snapText) { snapText = t; snapBtn.setButtonText (t); snapBtn.repaint(); }
+}
+
+void ChopEditor::showSnapMenu()
+{
+    auto l = proc.getSnapshots();
+    if (l == nullptr) return;
+    PopupMenu m, del;
+    m.setLookAndFeel (&lnf);
+    const int cs = proc.currentSnap.load();
+    auto item = [&] (int i)
+    {
+        PopupMenu::Item it ((*l)[(size_t) i].name);
+        it.itemID = i + 1;
+        it.isTicked = i == cs;
+        it.shortcutKeyDescription = MidiMessage::getMidiNoteName (ChopProcessor::snapFirstNote + i, true, true, 3);
+        m.addItem (it);
+    };
+    m.addSectionHeader ("GROOVES");
+    int i = 0;
+    for (; i < (int) l->size() && (*l)[(size_t) i].groove; ++i) item (i);
+    m.addSectionHeader ("MY SNAPSHOTS");
+    if (i == (int) l->size()) m.addItem (-1, "(none yet)", false);
+    for (; i < (int) l->size(); ++i)
+    {
+        item (i);
+        del.addItem (2000 + i, (*l)[(size_t) i].name);
+    }
+    m.addSeparator();
+    m.addItem (1000, "Save snapshot...");
+    m.addItem (1001, "Undo last snapshot", proc.canUndoSnapshot());
+    m.addSubMenu ("Delete snapshot", del, del.getNumItems() > 0);
+    m.addItem (1002, "Show snapshot folder");
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (snapBtn).withMinimumWidth (200),
+                     [safe = Component::SafePointer<ChopEditor> (this), l] (int r)
+    {
+        if (safe == nullptr || r == 0) return;
+        auto& p = safe->proc;
+        if (r == 1000) safe->askSnapshotName();
+        else if (r == 1001) p.undoSnapshot();
+        else if (r == 1002) ChopProcessor::snapshotDir().revealToUser();
+        else if (r >= 2000 && r - 2000 < (int) l->size()) p.deleteSnapshot ((*l)[(size_t) (r - 2000)].name);
+        else if (r >= 1 && r <= (int) l->size()) p.recallSnapshot (r - 1);
+        safe->updateSnapButton();
+    });
+}
+
+void ChopEditor::askSnapshotName()
+{
+    auto* w = new AlertWindow ("Save snapshot", "Faders, gain, color, sends, mute groups, delay and room.", MessageBoxIconType::NoIcon, this);
+    w->setLookAndFeel (&lnf);
+    auto l = proc.getSnapshots();
+    int user = 0;
+    if (l != nullptr) for (auto& s : *l) if (! s.groove) ++user;
+    w->addTextEditor ("name", "My groove " + String (user + 1), "Name");
+    w->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
+    w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+    w->enterModalState (true, ModalCallbackFunction::create ([safe = Component::SafePointer<ChopEditor> (this), w] (int r)
+    {
+        if (safe != nullptr && r == 1)
+        {
+            safe->proc.saveSnapshot (w->getTextEditorContents ("name"));
+            safe->updateSnapButton();
+        }
+    }), true);
+}
+
 void ChopEditor::readout (const String& name, const String& value)
 {
     readName = name; readValue = value; readTimer = 45;
@@ -834,6 +921,7 @@ void ChopEditor::timerCallback()
         if (h != p->lastHits) { p->lastHits = h; p->glow = 1.0f; p->repaint(); }
         else if (p->glow > 0.0f) { p->glow = p->glow < 0.02f ? 0.0f : p->glow * 0.84f; p->repaint(); }
     }
+    updateSnapButton();
     if (undoMode && ! mixerAtDefaults())
     {
         undoMode = false;

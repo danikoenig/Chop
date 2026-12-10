@@ -77,6 +77,10 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
     l.add (std::make_unique<AudioParameterFloat> (pid ("out"), "Output", NormalisableRange<float> (-24.0f, 12.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
     l.add (std::make_unique<AudioParameterChoice> (pid ("theme"), "Theme", StringArray { "Init", "Light Gray", "Dark", "Colorblind" }, 0));
+    // 1.2.0
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 2 }, "Link A and B", false));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gr_depth", 2 }, "Snapshot Depth", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     return l;
 }
 
@@ -97,10 +101,255 @@ ChopProcessor::ChopProcessor()
     pRmSize = P ("rm_size"); pRmDecay = P ("rm_decay"); pRmTone = P ("rm_tone"); pRmRet = P ("rm_ret");
     pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pOut = P ("out");
     pMode = P ("mode"); pSens = P ("sens"); pBars = P ("bars"); pSlices = P ("slices"); pSnap = P ("snap");
+
+    static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+    static const char* const fw[9] = { "dl_time", "dl_fb", "dl_tone", "dl_ret", "dl_pp", "rm_size", "rm_decay", "rm_tone", "rm_ret" };
+    for (int i = 0; i < numPads; ++i)
+        for (int k = 0; k < 6; ++k)
+        {
+            chParam[(size_t) i][(size_t) k] = apvts.getParameter (ch (i, cw[k]));
+            apvts.addParameterListener (ch (i, cw[k]), this);
+        }
+    for (int k = 0; k < 9; ++k) fxParam[(size_t) k] = apvts.getParameter (fw[k]);
+    linkParam = apvts.getParameter ("link");
+    depthParam = apvts.getParameter ("gr_depth");
+    apvts.addParameterListener ("link", this);
+    apvts.addParameterListener ("gr_depth", this);
+    reloadSnapshots();
     startTimerHz (10);
 }
 
-ChopProcessor::~ChopProcessor() { stopTimer(); }
+ChopProcessor::~ChopProcessor()
+{
+    stopTimer();
+    apvts.removeParameterListener ("link", this);
+    apvts.removeParameterListener ("gr_depth", this);
+    static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+    for (int i = 0; i < numPads; ++i)
+        for (auto* w : cw) apvts.removeParameterListener (ch (i, w), this);
+}
+
+//==============================================================================
+// LINK und Snapshots
+namespace { thread_local int linkGuard = 0; struct Guard { Guard() { ++linkGuard; } ~Guard() { --linkGuard; } }; }
+
+void ChopProcessor::parameterChanged (const String& id, float value)
+{
+    if (linkGuard > 0) return;
+    Guard g;
+    if (id == "link")
+    {
+        if (value > 0.5f)   // Bank B uebernimmt Bank A
+            for (int i = 0; i < 8; ++i)
+                for (int k = 0; k < 6; ++k)
+                    chParam[(size_t) i + 8][(size_t) k]->setValueNotifyingHost (chParam[(size_t) i][(size_t) k]->getValue());
+        return;
+    }
+    if (id == "gr_depth")
+    {
+        // DEPTH relativ anwenden: eigene Fader-Aenderungen bleiben erhalten
+        if (currentSnap.load() < 0) return;
+        const float delta = value - appliedDepth.load();
+        for (int p = 0; p < numPads; ++p)
+        {
+            auto* v = chParam[(size_t) p][4];
+            setReal (v, jlimit (-60.0f, 6.0f, getReal (v) + delta * curTarget[(size_t) p]));
+        }
+        appliedDepth.store (value);
+        return;
+    }
+    // Kanal-Parameter: c<n>_<was>
+    const int us = id.indexOfChar ('_');
+    if (! id.startsWithChar ('c') || us < 2) return;
+    const int c = id.substring (1, us).getIntValue() - 1;
+    if (! isPositiveAndBelow (c, numPads)) return;
+    snapEdited.store (true);
+    if (linkParam->getValue() < 0.5f) return;
+    int k = 0;
+    while (k < 6 && chParam[(size_t) c][(size_t) k]->getParameterID() != id) ++k;
+    if (k == 6) return;
+    const int partner = c < 8 ? c + 8 : c - 8;
+    auto* src = chParam[(size_t) c][(size_t) k];
+    auto* dst = chParam[(size_t) partner][(size_t) k];
+    if (std::abs (dst->getValue() - src->getValue()) > 1.0e-6f) dst->setValueNotifyingHost (src->getValue());
+}
+
+void ChopProcessor::applySnapshot (const ChopSnapshot& s, int index, const SampleData* d)
+{
+    Guard g;
+    size_t u = 0;
+    for (auto& row : chParam) for (auto* p : row) undoVals[u++] = p->getValue();
+    for (auto* p : fxParam) undoVals[u++] = p->getValue();
+    haveUndo.store (true);
+
+    const float depth = depthParam->convertFrom0to1 (depthParam->getValue());
+    const int bars = 1 << roundToInt (pBars->load());
+    for (int p = 0; p < numPads; ++p)
+    {
+        float target = 0.0f;
+        if (s.groove)
+        {
+            if (d != nullptr && d->length() > 0)
+            {
+                const int sl = d->padSlice[(size_t) p];
+                if (sl >= 0)
+                {
+                    const double t16 = (double) d->sliceStart (sl) / (double) d->length() * bars * 16.0;
+                    const int pos = ((int) std::lround (t16)) % 4;
+                    target = s.pattern[(size_t) pos];
+                }
+            }
+        }
+        else
+        {
+            const auto& v = s.ch[(size_t) p];
+            for (int k : { 0, 1, 2, 3, 5 }) setReal (chParam[(size_t) p][(size_t) k], v[(size_t) k]);
+            target = v[4];
+        }
+        curTarget[(size_t) p] = target;
+        setReal (chParam[(size_t) p][4], jlimit (-60.0f, 6.0f, depth * target));
+    }
+    if (! s.groove)
+        for (int k = 0; k < 9; ++k) setReal (fxParam[(size_t) k], s.fx[(size_t) k]);
+    appliedDepth.store (depth);
+    currentSnap.store (index);
+    snapEdited.store (false);
+}
+
+void ChopProcessor::recallSnapshot (int index)
+{
+    auto l = getSnapshots();
+    if (l == nullptr || ! isPositiveAndBelow (index, (int) l->size())) return;
+    auto d = getData();
+    applySnapshot ((*l)[(size_t) index], index, d.get());
+    currentSnapName = (*l)[(size_t) index].name;
+}
+
+void ChopProcessor::undoSnapshot()
+{
+    if (! haveUndo.exchange (false)) return;
+    Guard g;
+    size_t u = 0;
+    for (auto& row : chParam) for (auto* p : row) p->setValueNotifyingHost (undoVals[u++]);
+    for (auto* p : fxParam) p->setValueNotifyingHost (undoVals[u++]);
+    currentSnap.store (-1);
+    currentSnapName = {};
+}
+
+std::shared_ptr<const ChopProcessor::SnapList> ChopProcessor::getSnapshots() const
+{
+    const SpinLock::ScopedLockType sl (snapsLock);
+    return snaps;
+}
+
+void ChopProcessor::publishSnapshots (std::shared_ptr<const SnapList> l)
+{
+    snapsKeep.push_back (l);
+    const SpinLock::ScopedLockType sl (snapsLock);
+    snaps = l;
+}
+
+File ChopProcessor::snapshotDir()
+{
+    auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Dani Koenig/CHOP/Snapshots");
+    d.createDirectory();
+    return d;
+}
+
+void ChopProcessor::reloadSnapshots()
+{
+    auto l = std::make_shared<SnapList>();
+    struct G { const char* n; float a, b, c, d; };
+    static const G grooves[] = {
+        { "STRAIGHT",   0.0f,   0.0f,  0.0f,   0.0f },
+        { "DOWNBEAT",   0.0f,  -8.0f, -4.0f,  -8.0f },
+        { "OFFBEAT",   -4.0f,  -9.0f,  0.0f,  -9.0f },
+        { "SHUFFLE",    0.0f, -10.0f, -5.0f,  -2.0f },
+        { "LAID BACK",  0.0f,  -4.0f, -8.0f, -12.0f },
+        { "GHOST",      0.0f, -14.0f, -6.0f, -14.0f } };
+    for (auto& g : grooves)
+    {
+        ChopSnapshot s; s.name = g.n; s.groove = true; s.pattern = { g.a, g.b, g.c, g.d };
+        l->push_back (s);
+    }
+    auto files = snapshotDir().findChildFiles (File::findFiles, false, "*.xml");
+    files.sort();
+    for (auto& f : files)
+    {
+        auto xml = XmlDocument::parse (f);
+        if (xml == nullptr || ! xml->hasTagName ("CHOPSNAPSHOT")) continue;
+        ChopSnapshot s;
+        s.name = xml->getStringAttribute ("name", f.getFileNameWithoutExtension());
+        static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+        static const char* const fw[9] = { "dl_time", "dl_fb", "dl_tone", "dl_ret", "dl_pp", "rm_size", "rm_decay", "rm_tone", "rm_ret" };
+        for (int p = 0; p < numPads; ++p)
+            for (int k = 0; k < 6; ++k) s.ch[(size_t) p][(size_t) k] = chParam[(size_t) p][(size_t) k]->getDefaultValue() >= 0.0f
+                                         ? chParam[(size_t) p][(size_t) k]->convertFrom0to1 (chParam[(size_t) p][(size_t) k]->getDefaultValue()) : 0.0f;
+        for (auto* e : xml->getChildWithTagNameIterator ("CH"))
+        {
+            const int p = e->getIntAttribute ("i", -1);
+            if (! isPositiveAndBelow (p, numPads)) continue;
+            for (int k = 0; k < 6; ++k)
+                if (e->hasAttribute (cw[k])) s.ch[(size_t) p][(size_t) k] = (float) e->getDoubleAttribute (cw[k]);
+        }
+        for (int k = 0; k < 9; ++k) s.fx[(size_t) k] = fxParam[(size_t) k]->convertFrom0to1 (fxParam[(size_t) k]->getDefaultValue());
+        if (auto* fx = xml->getChildByName ("FX"))
+            for (int k = 0; k < 9; ++k)
+                if (fx->hasAttribute (fw[k])) s.fx[(size_t) k] = (float) fx->getDoubleAttribute (fw[k]);
+        l->push_back (s);
+    }
+    // aktuellen Snapshot nach Namen wiederfinden
+    int cur = -1;
+    for (int i = 0; i < (int) l->size(); ++i) if ((*l)[(size_t) i].name == currentSnapName) cur = i;
+    publishSnapshots (l);
+    if (currentSnapName.isNotEmpty()) currentSnap.store (cur);
+}
+
+static String safeFileName (const String& n)
+{
+    auto s = File::createLegalFileName (n.trim());
+    return s.isEmpty() ? String ("Snapshot") : s;
+}
+
+bool ChopProcessor::saveSnapshot (const String& rawName)
+{
+    const String name = rawName.trim().substring (0, 40);
+    if (name.isEmpty()) return false;
+    XmlElement x ("CHOPSNAPSHOT");
+    x.setAttribute ("name", name);
+    x.setAttribute ("version", JucePlugin_VersionString);
+    static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+    static const char* const fw[9] = { "dl_time", "dl_fb", "dl_tone", "dl_ret", "dl_pp", "rm_size", "rm_decay", "rm_tone", "rm_ret" };
+    for (int p = 0; p < numPads; ++p)
+    {
+        auto* e = x.createNewChildElement ("CH");
+        e->setAttribute ("i", p);
+        for (int k = 0; k < 6; ++k) e->setAttribute (cw[k], (double) getReal (chParam[(size_t) p][(size_t) k]));
+    }
+    auto* fx = x.createNewChildElement ("FX");
+    for (int k = 0; k < 9; ++k) fx->setAttribute (fw[k], (double) getReal (fxParam[(size_t) k]));
+    const bool ok = x.writeTo (snapshotDir().getChildFile (safeFileName (name) + ".xml"));
+    if (ok)
+    {
+        currentSnapName = name;
+        reloadSnapshots();
+        for (int i = 0; i < (int) getSnapshots()->size(); ++i) if ((*getSnapshots())[(size_t) i].name == name) currentSnap.store (i);
+        for (int p = 0; p < numPads; ++p) curTarget[(size_t) p] = getReal (chParam[(size_t) p][4]);
+        appliedDepth.store (1.0f);
+        setReal (depthParam, 1.0f);
+        snapEdited.store (false);
+    }
+    return ok;
+}
+
+void ChopProcessor::deleteSnapshot (const String& name)
+{
+    for (auto& f : snapshotDir().findChildFiles (File::findFiles, false, "*.xml"))
+        if (auto xml = XmlDocument::parse (f))
+            if (xml->getStringAttribute ("name", f.getFileNameWithoutExtension()) == name) f.deleteFile();
+    if (currentSnapName == name) { currentSnapName = {}; currentSnap.store (-1); }
+    reloadSnapshots();
+}
 
 bool ChopProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -414,6 +663,11 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     }
 
     {
+        SpinLock::ScopedTryLockType sl (snapsLock);
+        if (sl.isLocked() && snaps != snapsAudio) snapsAudio = snaps;
+    }
+
+    {
         SpinLock::ScopedTryLockType sl (uiMidiLock);
         if (sl.isLocked() && ! uiMidi.isEmpty())
         {
@@ -440,6 +694,16 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     {
         const auto m = meta.getMessage();
         if (! m.isNoteOn()) continue;
+        if (m.getNoteNumber() >= snapFirstNote)   // Snapshot per MIDI-Note
+        {
+            const int si = m.getNoteNumber() - snapFirstNote;
+            if (snapsAudio != nullptr && si < (int) snapsAudio->size())
+            {
+                renderTo (jlimit (0, n, meta.samplePosition));
+                applySnapshot ((*snapsAudio)[(size_t) si], si, d);
+            }
+            continue;
+        }
         const int pad = m.getNoteNumber() - firstNote;
         if (! isPositiveAndBelow (pad, numPads)) continue;
         renderTo (jlimit (0, n, meta.samplePosition));
@@ -794,6 +1058,13 @@ void ChopProcessor::getStateInformation (MemoryBlock& destData)
     ui.setProperty ("rmPreset", uiRoomPreset, nullptr);
     ui.setProperty ("pad", uiSelectedPad, nullptr);
     ui.setProperty ("fold", uiFoldTail, nullptr);
+    {
+        String sn;
+        auto l = getSnapshots();
+        const int cs = currentSnap.load();
+        if (l != nullptr && isPositiveAndBelow (cs, (int) l->size())) sn = (*l)[(size_t) cs].name;
+        ui.setProperty ("snap", sn, nullptr);
+    }
     state.appendChild (ui, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -807,7 +1078,10 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
     if (! state.hasType (apvts.state.getType())) return;
     auto s = state.getChildWithName ("SAMPLE");
     auto ui = state.getChildWithName ("UI");
-    apvts.replaceState (state);
+    {
+        Guard g;   // beim Laden nichts koppeln
+        apvts.replaceState (state);
+    }
 
     if (ui.isValid())
     {
@@ -816,6 +1090,11 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
         uiRoomPreset = ui.getProperty ("rmPreset", 1);
         uiSelectedPad = ui.getProperty ("pad", 0);
         uiFoldTail = ui.getProperty ("fold", true);
+        currentSnapName = ui.getProperty ("snap", String()).toString();
+        currentSnap.store (-1);
+        if (auto l = getSnapshots())
+            for (int i = 0; i < (int) l->size(); ++i) if ((*l)[(size_t) i].name == currentSnapName) currentSnap.store (i);
+        snapEdited.store (false);
     }
     if (s.isValid())
     {

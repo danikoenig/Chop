@@ -184,6 +184,9 @@ private:
     void setBank (int b);
     void doReset();
     bool mixerAtDefaults();
+    void showSnapMenu();
+    void askSnapshotName();
+    void updateSnapButton();
     void layout();
 
     Content content { *this };
@@ -202,6 +205,10 @@ private:
     juce::OwnedArray<ChannelStrip> strips;
     std::vector<float> resetSnapshot;
     bool undoMode = false;
+    PopButton snapBtn;
+    std::unique_ptr<ParamKnob> depthKnob;
+    std::unique_ptr<LedButton> linkLed;
+    juce::String snapText;
 
     std::unique_ptr<LedButton> trOn, clOn;
     std::unique_ptr<ParamKnob> trAtt, trSus, dlTime, dlFb, dlTone, dlRet, rmSize, rmDecay, rmTone, rmRet, clDrive, clMix, outGain;

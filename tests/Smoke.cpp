@@ -208,6 +208,62 @@ int main()
     check (qd && qd->padSlice[0] == 5, "Zustand: Pad-Zuordnung");
     check (std::abs (q.apvts.getRawParameterValue ("c1_dly")->load() - 0.6f) < 0.01f, "Zustand: Parameter");
 
+    // 1.2.0: Snapshots, DEPTH, LINK
+    {
+        ChopProcessor g;
+        g.setPlayConfigDetails (0, 2, 48000.0, 512);
+        g.prepareToPlay (48000.0, 512);
+        g.apvts.getParameter ("bars")->setValueNotifyingHost (g.apvts.getParameter ("bars")->convertTo0to1 (1.0f));
+        g.loadFile (loop);
+        g.apvts.getParameter ("mode")->setValueNotifyingHost (1.0f);
+        g.reslice();
+        auto real = [&] (const char* id) { auto* q = g.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+        auto set  = [&] (const char* id, float v) { auto* q = g.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        auto near = [] (float a, float b) { return std::abs (a - b) < 0.05f; };
+        auto l = g.getSnapshots();
+        check (l && l->size() >= 6 && (*l)[1].name == "DOWNBEAT", "Snapshots: 6 Grooves");
+        g.recallSnapshot (1);   // DOWNBEAT 0 -8 -4 -8, Slices auf Achteln
+        check (near (real ("c1_vol"), 0.0f) && near (real ("c2_vol"), -4.0f), "Groove: Fader nach Position im Schlag");
+        set ("gr_depth", 0.5f);
+        check (near (real ("c2_vol"), -2.0f), "DEPTH 50 %");
+        set ("c1_vol", -3.0f);
+        check (g.snapEdited.load(), "Snapshot als veraendert markiert");
+        set ("gr_depth", 1.0f);
+        check (near (real ("c1_vol"), -3.0f) && near (real ("c2_vol"), -4.0f), "DEPTH relativ, eigene Fader bleiben");
+        g.undoSnapshot();
+        check (near (real ("c2_vol"), 0.0f) && g.currentSnap.load() == -1, "Snapshot rueckgaengig");
+
+        set ("link", 1.0f);
+        set ("c2_vol", -10.0f);
+        set ("c12_rm", 0.4f);
+        check (near (real ("c10_vol"), -10.0f) && near (real ("c4_rm"), 0.4f), "LINK koppelt A und B");
+        set ("link", 0.0f);
+        set ("c2_vol", -20.0f);
+        check (near (real ("c10_vol"), -10.0f), "LINK aus: getrennt");
+
+        // eigener Snapshot
+        set ("c5_rm", 0.7f); set ("dl_fb", 80.0f); set ("c3_color", -0.5f);
+        check (g.saveSnapshot ("Smoke Test"), "Snapshot speichern");
+        int idx = -1; l = g.getSnapshots();
+        for (int i = 0; i < (int) l->size(); ++i) if ((*l)[(size_t) i].name == "Smoke Test") idx = i;
+        check (idx >= 6 && g.currentSnap.load() == idx, "Snapshot in der Liste");
+        set ("c5_rm", 0.0f); set ("dl_fb", 20.0f); set ("c3_color", 0.0f);
+        g.recallSnapshot (idx);
+        check (near (real ("c5_rm"), 0.7f) && near (real ("dl_fb"), 80.0f) && near (real ("c3_color"), -0.5f), "Snapshot abrufen: Sends, Color, Delay");
+
+        // per MIDI-Note: SHUFFLE (Index 3) auf D#3
+        AudioBuffer<float> o (2, 512);
+        MidiBuffer mm; mm.addEvent (MidiMessage::noteOn (1, ChopProcessor::snapFirstNote + 3, (uint8) 100), 10);
+        g.processBlock (o, mm);
+        check (g.currentSnap.load() == 3 && near (real ("c2_vol"), -5.0f), "Snapshot per MIDI-Note");
+        MemoryBlock st; g.getStateInformation (st);
+        ChopProcessor h; h.setStateInformation (st.getData(), (int) st.getSize());
+        check (h.currentSnap.load() == 3, "Zustand: aktueller Snapshot");
+        g.deleteSnapshot ("Smoke Test");
+        bool gone = true; for (auto& sn : *g.getSnapshots()) if (sn.name == "Smoke Test") gone = false;
+        check (gone, "Snapshot loeschen");
+    }
+
     // Oberflaeche in allen Themes rendern
     for (int t = 0; t < 4; ++t)
     {
@@ -234,6 +290,7 @@ int main()
         c.apvts.getParameter ("c5_rm")->setValueNotifyingHost (0.3f);
         c.apvts.getParameter ("c3_grp")->setValueNotifyingHost (0.25f);
         c.apvts.getParameter ("c4_grp")->setValueNotifyingHost (0.25f);
+        c.recallSnapshot (3);
         std::unique_ptr<AudioProcessorEditor> ed (c.createEditor());
         ed->setSize (ChopEditor::W, ChopEditor::H);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds());

@@ -1,6 +1,13 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.1.0
+### New in v1.2.0
+- **SNAPSHOTS**: pop-up in the mixer with 6 volume grooves (STRAIGHT, DOWNBEAT, OFFBEAT, SHUFFLE, LAID BACK, GHOST). Each fader is set by where its slice sits in the beat, so accents give a swing feel without moving the timing
+- Save your own snapshots: faders, gain, color, sends, mute groups, delay and room. Stored on your Mac, available in every project. Undo and delete in the same menu
+- Snapshots on **MIDI notes from C3**: switch grooves live, DRAG TAKE records it
+- **DEPTH**: how strong the volume pattern is, relative, so your own fader moves stay
+- **LINK**: couples channel 1 with 9, 2 with 10 and so on, every control on both banks
+
+### v1.1.0
 - **DRAG AUDIO**: renders the loop through mixer, sends, transient, delay, room and clipper and lets you drag it as WAV into an audio track. Delay and room tails are folded into the loop start so it loops seamlessly (switch it off in the settings menu)
 - **DRAG TAKE**: CHOP always records its own output. Play the loop, ride the faders, throw delays, then drag the last bars (BARS setting) as WAV, cut exactly on the bar lines of your DAW
 - **VEL**: velocity sensitivity for all pads, 0 % = every hit equally loud, 100 % = full velocity
