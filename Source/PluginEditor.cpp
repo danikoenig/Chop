@@ -787,6 +787,8 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     velKnob->side = true;
     velKnob->bind (P ("vel"));
     content.addAndMakeVisible (*velKnob);
+    gateLed = std::make_unique<LedButton> (*this, P ("gate"), "GATE");
+    content.addAndMakeVisible (*gateLed);
 
     // Mixer
     resetBtn.onClick = [this] { doReset(); };
@@ -889,7 +891,8 @@ void ChopEditor::layout()
     }
     const int by = padsR.getBottom() - 12 - 36;
     velKnob->setBounds (gx, by, 84, 36);
-    const int bx = gx + 92, bw = (gx + gw - bx - 18) / 4;
+    gateLed->setBounds (gx + 88, by + 5, 62, 26);
+    const int bx = gx + 156, bw = (gx + gw - bx - 18) / 4;
     int bi = 0;
     for (auto* b : { &dragSlice, &dragMidi, &dragAudio, &dragTake })
         b->setBounds (bx + bi++ * (bw + 6), by + 4, bw, 28);

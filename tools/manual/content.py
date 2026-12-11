@@ -48,6 +48,7 @@ CONTENT = {
     ("DRAG AUDIO", "Renders the loop through mixer and effects as it is set right now and drags it as WAV into an audio track. Delay and room tails are folded into the start, so the file loops seamlessly (settings menu: switch off for the full tail)."),
     ("DRAG TAKE", "CHOP always records its output. Play, ride the faders, throw delays, then drag the last bars (BARS) as WAV, cut on the bar lines of the DAW."),
     ("VEL", "Velocity sensitivity for all pads: 0 % every hit equally loud, 100 % full velocity."),
+    ("GATE", "On (default): a slice plays only as long as its MIDI note, like REX files. Take the DRAG MIDI clip, keep the groove and move notes to other pads for variations, nothing overlaps. Off: every slice plays to its end."),
   ]),
   ("#ff9a4d", "MIXER", [
     ("A / B", "Shows pads 1-8 or 9-16. Hidden channels keep running and can be automated."),
@@ -129,6 +130,7 @@ CONTENT = {
     ("DRAG AUDIO", "Rechnet den Loop mit Mixer und Effekten so, wie alles gerade eingestellt ist, und zieht ihn als WAV in eine Audiospur. Delay- und Room-Fahnen werden an den Anfang gefaltet, damit die Datei nahtlos loopt (im Settings-Menü abschaltbar für die ganze Fahne)."),
     ("DRAG TAKE", "CHOP nimmt seinen Ausgang ständig auf. Spielen, Fader fahren, Delays reingeben, dann die letzten Takte (BARS) als WAV rausziehen, geschnitten auf die Taktgrenzen der DAW."),
     ("VEL", "Velocity Sensitivity für alle Pads: 0 % jeder Schlag gleich laut, 100 % volle Anschlagstärke."),
+    ("GATE", "An (Standard): eine Slice spielt nur so lange wie ihre MIDI-Note, wie bei REX-Files. DRAG MIDI nehmen, Groove behalten und Noten auf andere Pads schieben für Variationen, nichts überlagert sich. Aus: jede Slice spielt bis zu ihrem Ende."),
   ]),
   ("#ff9a4d", "MIXER", [
     ("A / B", "Zeigt Pad 1-8 oder 9-16. Die versteckten Kanäle laufen weiter und sind automatisierbar."),

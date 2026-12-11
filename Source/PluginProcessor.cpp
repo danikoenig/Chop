@@ -86,6 +86,8 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
     };
     l.add (std::make_unique<MetaFloat> (ParameterID { "gr_depth", 2 }, "Snapshot Depth", NormalisableRange<float> (0.0f, 1.0f), 1.0f,
                                         AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    // 1.5.0: Slice spielt nur so lange wie die MIDI-Note (wie ReCycle / REX)
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "gate", 3 }, "Gate (Note Length)", true));
     return l;
 }
 
@@ -104,7 +106,7 @@ ChopProcessor::ChopProcessor()
     pTrOn = P ("tr_on"); pTrAtt = P ("tr_att"); pTrSus = P ("tr_sus");
     pDlTime = P ("dl_time"); pDlFb = P ("dl_fb"); pDlTone = P ("dl_tone"); pDlRet = P ("dl_ret"); pDlPp = P ("dl_pp");
     pRmSize = P ("rm_size"); pRmDecay = P ("rm_decay"); pRmTone = P ("rm_tone"); pRmRet = P ("rm_ret");
-    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pOut = P ("out");
+    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pGate = P ("gate"); pOut = P ("out");
     pMode = P ("mode"); pSens = P ("sens"); pBars = P ("bars"); pSlices = P ("slices"); pSnap = P ("snap");
 
     static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
@@ -730,7 +732,7 @@ ChopProcessor::Voice* ChopProcessor::startVoice (int chan, int slice, float velo
         for (auto& v : voices) if (v.age > slot->age) slot = &v;
     }
     auto& v = *slot;
-    v.active = true; v.stopping = false; v.preview = false;
+    v.active = true; v.stopping = false; v.preview = false; v.note = -1;
     v.chan = chan; v.slice = slice;
     v.start = d.sliceStart (slice); v.end = d.sliceEnd (slice);
     v.pos = (double) v.start;
@@ -872,6 +874,21 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
+        if (m.isNoteOff() && pGate->load() > 0.5f)
+        {
+            // GATE: die aelteste Stimme dieser Note ausblenden (5 ms)
+            renderTo (jlimit (0, n, meta.samplePosition));
+            Voice* oldest = nullptr;
+            for (auto& v : voices)
+                if (v.active && ! v.stopping && ! v.preview && v.note == m.getNoteNumber())
+                    if (oldest == nullptr || v.age > oldest->age) oldest = &v;
+            if (oldest != nullptr)
+            {
+                oldest->stopping = true;
+                oldest->fadeStep = 1.0f / (float) jmax (1.0, sr * 0.005);
+            }
+            continue;
+        }
         if (! m.isNoteOn()) continue;
         if (m.getNoteNumber() >= snapFirstNote)   // Snapshot per MIDI-Note
         {
@@ -891,7 +908,7 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
             const int slice = d->padSlice[(size_t) pad];
             const float vs = pVel->load();
             const float vel = 1.0f - vs * (1.0f - m.getFloatVelocity());
-            if (slice >= 0) startVoice (pad, slice, vel, *d);
+            if (slice >= 0) { if (auto* v = startVoice (pad, slice, vel, *d)) v->note = m.getNoteNumber(); }
             else padHits[(size_t) pad].fetch_add (1);
         }
     }

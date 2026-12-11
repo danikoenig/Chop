@@ -397,6 +397,27 @@ int main()
             std::printf ("      Vorhoeren %.3f -> %.5f\n", on, off);
             check (on > 0.001f && off < 0.001f, "1.3.1: Vorhoeren stoppt beim Loslassen");
         }
+        // 1.5.0: GATE - Slice spielt nur so lange wie die Note
+        {
+            setP ("sens", 0.0f); mq.resetMarkers(); mq.reslice();   // eine lange Slice
+            mq.addMarker (mq.getData()->length() / 2, true);
+            auto run = [&] (bool gate)
+            {
+                setP ("gate", gate ? 1.0f : 0.0f);
+                juce::AudioBuffer<float> pb (2, 512);
+                juce::MidiBuffer on;  on.addEvent (juce::MidiMessage::noteOn (1, 36, 1.0f), 0);
+                juce::MidiBuffer off; off.addEvent (juce::MidiMessage::noteOff (1, 36), 0);
+                juce::MidiBuffer none;
+                pb.clear(); mq.processBlock (pb, on);
+                pb.clear(); mq.processBlock (pb, off);
+                for (int k = 0; k < 6; ++k) { pb.clear(); mq.processBlock (pb, none); }
+                return pb.getMagnitude (0, 512);
+            };
+            const float g1 = run (true), g0 = run (false);
+            std::printf ("      GATE an %.5f, aus %.4f\n", g1, g0);
+            check (g1 < 0.001f && g0 > 0.001f, "1.5: GATE stoppt die Slice bei Note-Off");
+            setP ("gate", 1.0f);
+        }
         // 17 gesperrte Marker: 16 aktiv (inkl. Anfang), Rest grau
         for (int k = 1; k <= 20; ++k) mq.addMarker (k * (len / 21) + 7, false);
         d = mq.getData();

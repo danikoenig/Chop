@@ -1,6 +1,9 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.4.0
+### New in v1.5.0
+- **GATE** (next to VEL, on by default): a slice plays only as long as its MIDI note, like REX files. Take the DRAG MIDI clip, keep the groove and move notes to other pads for variations without slices overlapping. Off: every slice plays to its end as before
+
+### v1.4.0
 - Fix: clicking a marker's number tab grabs the marker (drag, drag out to delete, right-click menu with Delete) instead of adding a new marker next to it
 - No new marker closer than 10 ms to an existing one
 - Duplicate locks are merged, LOCKED in the display counts only visible markers
