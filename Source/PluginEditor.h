@@ -72,7 +72,9 @@ private:
     double xToPos (float x) const;
     int xToSample (float x) const;
     float sampleToX (double s) const;
-    int markerAt (float x) const;             // Index in mk, -1 = keiner (Marker 0 ist fix)
+    int markerAt (juce::Point<float> p) const; // Index in mk, -1 = keiner; trifft Linie und Nummern-Schild
+    float tabWidth (int num, bool locked) const;
+    bool nearMarker (float x, float px) const;
     int sliceAt (int sample) const;
     void rebuildMarks();
     void zoomAround (float x, double factor);

@@ -1,6 +1,11 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.3.1
+### New in v1.4.0
+- Fix: clicking a marker's number tab grabs the marker (drag, drag out to delete, right-click menu with Delete) instead of adding a new marker next to it
+- No new marker closer than 10 ms to an existing one
+- Duplicate locks are merged, LOCKED in the display counts only visible markers
+
+### v1.3.1
 - **Marker 1 is free in TRANSIENT**: move or delete it, the next marker becomes 1. Everything before it does not play, DRAG MIDI keeps the timing. In GRID it stays at the start
 - **Faster marker editing**: click the marker strip at the top to add a marker, drag a marker out of the display to delete it, Cmd-click to lock or unlock
 - **Lock all markers** in the right-click menu: SENSITIVITY up, lock all, drag out the wrong ones, SENSITIVITY down

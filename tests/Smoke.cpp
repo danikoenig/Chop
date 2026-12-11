@@ -446,6 +446,20 @@ int main()
             shot ("zoom1.png");
             for (int k = 0; k < 4; ++k) wv->mouseWheelMove (ev, w);
             shot ("zoom2.png");
+            // 1.3.2: Klick aufs Nummern-Schild setzt keinen neuen Marker
+            wv->zoomAll();
+            auto dz = mq.getData();
+            const size_t n0 = dz->slices.size(), l0 = dz->locked.size();
+            const int target = dz->slices[n0 / 2];
+            const float tx = (float) ((double) target / dz->length() * wv->getWidth()) + 12.0f;
+            auto click = MouseEvent (Desktop::getInstance().getMainMouseSource(), { tx, 8.0f },
+                                     ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, wv, wv, Time(), { tx, 8.0f }, Time(), 1, false);
+            wv->mouseDown (click); wv->mouseUp (click);
+            dz = mq.getData();
+            check (dz->slices.size() == n0 && dz->locked.size() == l0, "1.3.2: Klick aufs Schild setzt keinen Marker");
+            const size_t c0 = dz->slices.size();
+            mq.addMarker (target + 100, false);
+            check (mq.getData()->slices.size() == c0, "1.3.2: kein Marker direkt neben einem bestehenden");
         }
     }
 

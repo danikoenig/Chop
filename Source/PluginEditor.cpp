@@ -259,19 +259,47 @@ float WaveView::sampleToX (double s) const
     if (viewLen <= 0.0) return 0.0f;
     return (float) ((s - viewStart) / viewLen * getWidth());
 }
-int WaveView::markerAt (float x) const
+float WaveView::tabWidth (int num, bool locked) const
 {
+    const float tw = GlyphArrangement::getStringWidth (ed.lnf.F (9.0f), String (num)) + 6.0f;
+    return locked ? tw + 8.0f : tw;
+}
+
+int WaveView::markerAt (Point<float> p) const
+{
+    const bool tr = ed.proc.isTransientMode();
+    // 1. Nummern-Schild oben (aktive Marker), von rechts nach links, damit das oberste gewinnt
+    if (p.y < laneH + 2.0f)
+    {
+        int num = 0;
+        std::vector<std::pair<int, int>> act;   // Index, Nummer
+        for (int i = 0; i < (int) mk.size(); ++i) if (mk[(size_t) i].active) act.push_back ({ i, ++num });
+        for (auto it = act.rbegin(); it != act.rend(); ++it)
+        {
+            const auto& m = mk[(size_t) it->first];
+            if (m.pos == 0 && ! tr) continue;
+            const float x = sampleToX (m.pos);
+            if (p.x >= x - 4.0f && p.x <= x + 4.0f + tabWidth (it->second, m.locked && m.pos > 0)) return it->first;
+        }
+    }
+    // 2. Linie
     int best = -1;
     float bestD = 6.0f;
-    const bool tr = ed.proc.isTransientMode();
     for (int i = 0; i < (int) mk.size(); ++i)
     {
         if (mk[(size_t) i].pos == 0 && ! tr) continue;   // Grid: Start fix
-        const float d = std::abs (sampleToX (mk[(size_t) i].pos) - x);
+        const float d = std::abs (sampleToX (mk[(size_t) i].pos) - p.x);
         if (d < bestD) { bestD = d; best = i; }
     }
     return best;
 }
+
+bool WaveView::nearMarker (float x, float px) const
+{
+    for (auto& m : mk) if (std::abs (sampleToX (m.pos) - x) < px) return true;
+    return false;
+}
+
 int WaveView::sliceAt (int sample) const
 {
     if (! data) return -1;
@@ -409,8 +437,7 @@ void WaveView::paint (Graphics& g)
         g.fillRect (x, 0.0f, i == dragMarker ? 2.0f : 1.5f, (float) h);
         const String n (num);
         const bool lockIcon = m.locked && m.pos > 0;
-        float tw = GlyphArrangement::getStringWidth (g.getCurrentFont(), n) + 6.0f;
-        if (lockIcon) tw += 8.0f;
+        const float tw = tabWidth (num, lockIcon);
         g.fillRoundedRectangle (x + 2.0f, 2.0f, tw, 12.0f, 2.0f);
         g.setColour (T.inset);
         g.drawText (n, (int) x + 2, 2, (int) tw - (lockIcon ? 8 : 0), 12, Justification::centred, false);
@@ -439,7 +466,7 @@ void WaveView::mouseMove (const MouseEvent& e)
 {
     if (! data) { setMouseCursor (MouseCursor::NormalCursor); return; }
     if (zoomed() && overviewBar().contains (e.position)) setMouseCursor (MouseCursor::DraggingHandCursor);
-    else if (markerAt (e.position.x) >= 0) setMouseCursor (MouseCursor::LeftRightResizeCursor);
+    else if (markerAt (e.position) >= 0) setMouseCursor (MouseCursor::LeftRightResizeCursor);
     else setMouseCursor (e.position.y < laneH ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
 }
 
@@ -468,7 +495,7 @@ void WaveView::mouseDown (const MouseEvent& e)
     draggingOverview = false;
     dragMarker = -1;
     if (! data || data->length() == 0) { ed.openFileChooser(); return; }
-    const int hit = markerAt (e.position.x);
+    const int hit = markerAt (e.position);
     if (e.mods.isPopupMenu())
     {
         if (hit >= 0) showMarkerMenu (hit);
@@ -502,6 +529,7 @@ void WaveView::mouseDown (const MouseEvent& e)
     }
     if (e.position.y < laneH)   // Klick in die Marker-Leiste: neuer Marker
     {
+        if (nearMarker (e.position.x, 10.0f)) return;   // zu nah an einem bestehenden
         ed.proc.addMarker (xToSample (e.position.x), ! e.mods.isAltDown());
         ed.refreshAll();
         return;
@@ -577,7 +605,7 @@ void WaveView::mouseDoubleClick (const MouseEvent& e)
     if (! data || data->length() == 0) return;
     dragMarker = -1;
     if (zoomed() && overviewBar().contains (e.position)) { zoomAll(); return; }
-    const int hit = markerAt (e.position.x);
+    const int hit = markerAt (e.position);
     if (hit >= 0) ed.proc.deleteMarker (mk[(size_t) hit].pos);
     else ed.proc.addMarker (xToSample (e.position.x), ! e.mods.isAltDown());
     ed.refreshAll();
@@ -1345,7 +1373,9 @@ void ChopEditor::paintContent (Graphics& g)
             g.setColour (T.textDim);
             const bool tr = proc.apvts.getRawParameterValue ("mode")->load() < 0.5f;
             info = (d ? String ((int) d->slices.size()) : String ("0")) + " SLICES  ·  ";
-            if (d != nullptr && tr && ! d->locked.empty()) info << (int) d->locked.size() << " LOCKED  ·  ";
+            int nl = 0;
+            if (d != nullptr) for (const auto* v : { &d->slices, &d->inactive }) for (int q : *v) if (d->isLocked (q)) ++nl;
+            if (tr && nl > 0) info << nl << " LOCKED  ·  ";
             info << (tr ? "TRANSIENT" : "GRID");
         }
         if (d != nullptr)

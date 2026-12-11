@@ -526,6 +526,9 @@ void ChopProcessor::rebuild (std::shared_ptr<SampleData> d, bool keepPads)
     const int oldCount = (int) d->slices.size();
     for (int i = 0; i < numPads; ++i)
         if (d->padSlice[(size_t) i] != (i < oldCount ? i : -1)) identity = false;
+    // doppelte gesperrte Marker (weniger als 64 Samples auseinander) zusammenfassen
+    std::sort (d->locked.begin(), d->locked.end());
+    d->locked.erase (std::unique (d->locked.begin(), d->locked.end(), [] (int a, int b) { return b - a < 64; }), d->locked.end());
     Slicer::Edits ed { d->locked, d->removed, d->moved };
     auto r = Slicer::computeSlices (*d->audio, d->sampleRate, analysis, s, ed);
     d->slices = std::move (r.active);
@@ -556,6 +559,10 @@ void ChopProcessor::addMarker (int pos, bool zeroCross)
         setSlices (m, true);
         return;
     }
+    // nicht direkt neben einen bestehenden Marker (unter 10 ms)
+    const int gap = (int) (cur->sampleRate * 0.01);
+    for (const auto* v : { &cur->slices, &cur->inactive })
+        for (int q : *v) if (std::abs (q - pos) < gap) return;
     auto d = std::make_shared<SampleData> (*cur);
     d->locked.push_back (pos);
     rebuild (d, true);
