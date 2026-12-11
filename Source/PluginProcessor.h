@@ -54,7 +54,7 @@ struct SampleData
     juce::String name, path;
     std::vector<int> slices;                                  // Startpunkte, aufsteigend, erster = 0
     std::vector<int> inactive;                                // Marker ueber dem 16er-Limit (grau)
-    std::vector<int> locked, removed;                         // Handarbeit im Transient-Mode
+    std::vector<int> locked, removed, moved;                  // Handarbeit im Transient-Mode
     bool isLocked (int pos) const { return std::find (locked.begin(), locked.end(), pos) != locked.end(); }
     std::array<int, ChopIds::numPads> padSlice {};            // Slice je Pad, -1 = leer
     int length() const { return audio ? audio->getNumSamples() : 0; }
@@ -118,6 +118,7 @@ public:
     void deleteMarker (int pos);
     void setMarkerLocked (int pos, bool lock);
     void unlockAllMarkers();
+    void lockAllMarkers();
     void resetMarkers();                                          // alles zurueck auf automatisch
     double getLoopBpm() const;
     double getHostBpm() const { return hostBpm.load(); }
@@ -126,6 +127,7 @@ public:
     // Spielen aus der Oberflaeche
     void triggerPad (int pad, float velocity = 1.0f);
     void previewSlice (int slice);
+    void stopPreview();                                           // Vorhoeren beim Loslassen beenden
 
     // Export fuer Drag-and-Drop
     juce::File exportSlice (int slice);
@@ -192,13 +194,13 @@ private:
 
     struct Voice
     {
-        bool active = false, stopping = false;
+        bool active = false, stopping = false, preview = false;
         int chan = 0, slice = 0, start = 0, end = 0;
         double pos = 0.0, step = 1.0;
         float gain = 1.0f, fade = 1.0f, fadeStep = 0.0f;
         int age = 0;
     };
-    void startVoice (int chan, int slice, float velocity, const SampleData& d);
+    Voice* startVoice (int chan, int slice, float velocity, const SampleData& d);
     void renderVoices (const SampleData& d, int offset, int n);
 
     static constexpr int maxVoices = 32;
@@ -218,6 +220,7 @@ private:
     juce::SpinLock uiMidiLock;
     juce::MidiBuffer uiMidi;
     std::atomic<int> previewRequest { -1 };
+    std::atomic<bool> previewStopRequest { false };
 
     // Mixer und Effekte
     double sr = 44100.0;

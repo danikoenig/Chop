@@ -204,7 +204,7 @@ void WaveView::rebuildMarks()
     mk.clear();
     if (! data) return;
     for (size_t i = 0; i < data->slices.size(); ++i)
-        mk.push_back ({ data->slices[i], true, i == 0 || data->isLocked (data->slices[i]) });
+        mk.push_back ({ data->slices[i], true, data->isLocked (data->slices[i]) });
     for (int p : data->inactive)
         mk.push_back ({ p, false, data->isLocked (p) });
     std::sort (mk.begin(), mk.end(), [] (const Mk& a, const Mk& b) { return a.pos < b.pos; });
@@ -263,9 +263,10 @@ int WaveView::markerAt (float x) const
 {
     int best = -1;
     float bestD = 6.0f;
+    const bool tr = ed.proc.isTransientMode();
     for (int i = 0; i < (int) mk.size(); ++i)
     {
-        if (mk[(size_t) i].pos == 0) continue;
+        if (mk[(size_t) i].pos == 0 && ! tr) continue;   // Grid: Start fix
         const float d = std::abs (sampleToX (mk[(size_t) i].pos) - x);
         if (d < bestD) { bestD = d; best = i; }
     }
@@ -273,8 +274,8 @@ int WaveView::markerAt (float x) const
 }
 int WaveView::sliceAt (int sample) const
 {
-    if (! data) return 0;
-    int s = 0;
+    if (! data) return -1;
+    int s = -1;   // vor dem ersten Marker: keine Slice
     for (int i = 0; i < (int) data->slices.size(); ++i) if (data->slices[(size_t) i] <= sample) s = i;
     return s;
 }
@@ -362,6 +363,20 @@ void WaveView::paint (Graphics& g)
                 g.fillEllipse (sampleToX (s) - 1.5f, mid - mono (s) * amp - 1.5f, 3.0f, 3.0f);
     }
 
+    // vor dem ersten Marker: wird nicht gespielt
+    if (! sl.empty() && sl.front() > 0)
+    {
+        const float x1 = jmin ((float) w, sampleToX (sl.front()));
+        if (x1 > 0.0f)
+        {
+            g.setColour (T.inset.withAlpha (0.6f));
+            g.fillRect (0.0f, 0.0f, x1, (float) h);
+        }
+    }
+    // Marker-Leiste oben
+    g.setColour (T.wave.withAlpha (0.05f));
+    g.fillRect (0.0f, 0.0f, (float) w, laneH);
+
     // Marker: aktiv = Akzentfarbe mit Nummer oben, grau = ueber dem 16er-Limit (Dreieck unten),
     // Schloss = gesperrt. Graue zuerst, damit die aktiven obenauf liegen.
     g.setFont (ed.lnf.F (9.0f));
@@ -389,7 +404,8 @@ void WaveView::paint (Graphics& g)
         const int num = ++activeIdx;
         const float x = sampleToX (m.pos);
         if (x < -40.0f || x > (float) w + 2.0f) continue;
-        g.setColour (T.acc);
+        const bool goner = i == dragMarker && dragOut;   // wird beim Loslassen geloescht
+        g.setColour (goner ? T.textDim.withAlpha (0.4f) : T.acc);
         g.fillRect (x, 0.0f, i == dragMarker ? 2.0f : 1.5f, (float) h);
         const String n (num);
         const bool lockIcon = m.locked && m.pos > 0;
@@ -423,7 +439,8 @@ void WaveView::mouseMove (const MouseEvent& e)
 {
     if (! data) { setMouseCursor (MouseCursor::NormalCursor); return; }
     if (zoomed() && overviewBar().contains (e.position)) setMouseCursor (MouseCursor::DraggingHandCursor);
-    else setMouseCursor (markerAt (e.position.x) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+    else if (markerAt (e.position.x) >= 0) setMouseCursor (MouseCursor::LeftRightResizeCursor);
+    else setMouseCursor (e.position.y < laneH ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
 }
 
 void WaveView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
@@ -470,14 +487,30 @@ void WaveView::mouseDown (const MouseEvent& e)
     }
     if (hit >= 0)
     {
+        if (e.mods.isCommandDown())   // Cmd-Klick: Schloss an/aus
+        {
+            if (ed.proc.isTransientMode() && mk[(size_t) hit].pos > 0)
+                ed.proc.setMarkerLocked (mk[(size_t) hit].pos, ! mk[(size_t) hit].locked);
+            ed.refreshAll();
+            return;
+        }
         dragMarker = hit;
         dragOrigPos = mk[(size_t) hit].pos;
         freeDrag = e.mods.isAltDown();
+        dragOut = false;
+        return;
+    }
+    if (e.position.y < laneH)   // Klick in die Marker-Leiste: neuer Marker
+    {
+        ed.proc.addMarker (xToSample (e.position.x), ! e.mods.isAltDown());
+        ed.refreshAll();
         return;
     }
     pressSlice = sliceAt (xToSample (e.position.x));
+    if (pressSlice < 0) return;
     ed.selectSlice (pressSlice);
     ed.proc.previewSlice (pressSlice);
+    previewing = true;
 }
 
 void WaveView::mouseDrag (const MouseEvent& e)
@@ -498,7 +531,8 @@ void WaveView::mouseDrag (const MouseEvent& e)
             if (e.position.x < 0.0f) scrollBy (-viewLen * 0.02);
             if (e.position.x > (float) getWidth()) scrollBy (viewLen * 0.02);
         }
-        const int lo = mk[(size_t) dragMarker - 1].pos + 64;
+        dragOut = e.position.y < -24.0f || e.position.y > (float) getHeight() + 24.0f;
+        const int lo = dragMarker > 0 ? mk[(size_t) dragMarker - 1].pos + 64 : 0;
         const int hi = dragMarker + 1 < (int) mk.size() ? mk[(size_t) dragMarker + 1].pos - 64 : data->length() - 64;
         mk[(size_t) dragMarker].pos = jlimit (lo, jmax (lo, hi), xToSample (e.position.x));
         freeDrag = e.mods.isAltDown();
@@ -526,19 +560,14 @@ void WaveView::mouseUp (const MouseEvent&)
     const int m = dragMarker;
     dragMarker = -1;
     draggingSlice = false;
+    if (previewing) { ed.proc.stopPreview(); previewing = false; }
     if (draggingOverview) { draggingOverview = false; repaint(); return; }
     if (m >= 0 && data)
     {
         const int to = mk[(size_t) m].pos;
-        if (to != dragOrigPos)
-            ed.proc.moveMarker (dragOrigPos, to, ! freeDrag);
-        else if (mk[(size_t) m].active)
-        {
-            // Klick auf einen Marker: Slice ab dort waehlen und vorhoeren
-            const int s = sliceAt (to);
-            ed.selectSlice (s);
-            ed.proc.previewSlice (s);
-        }
+        if (dragOut) ed.proc.deleteMarker (dragOrigPos);
+        else if (to != dragOrigPos) ed.proc.moveMarker (dragOrigPos, to, ! freeDrag);
+        dragOut = false;
         ed.refreshAll();
     }
 }
@@ -561,9 +590,8 @@ void WaveView::showMarkerMenu (int index)
     PopupMenu menu;
     menu.setLookAndFeel (&ed.lnf);
     menu.addSectionHeader (m.active ? "MARKER " + String (sliceAt (m.pos) + 1) : String ("MARKER (INACTIVE, OVER 16)"));
-    if (tr) menu.addItem (1, m.locked ? "Unlock" : "Lock", true, m.locked);
+    if (tr && m.pos > 0) menu.addItem (1, m.locked ? "Unlock" : "Lock", true, m.locked);
     menu.addItem (2, "Delete marker");
-    if (m.active) menu.addItem (3, "Preview slice");
     menu.addSeparator();
     menu.addItem (4, "Zoom to slice", m.active);
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(),
@@ -591,7 +619,7 @@ void WaveView::showViewMenu (float x)
 {
     const bool tr = ed.proc.isTransientMode();
     const bool anyLocked = data && ! data->locked.empty();
-    const bool anyEdit = data && (anyLocked || ! data->removed.empty());
+    const bool anyEdit = data && (anyLocked || ! data->removed.empty() || ! data->moved.empty());
     PopupMenu menu;
     menu.setLookAndFeel (&ed.lnf);
     menu.addSectionHeader ("DISPLAY");
@@ -601,6 +629,7 @@ void WaveView::showViewMenu (float x)
     {
         menu.addSeparator();
         menu.addSectionHeader ("MARKERS");
+        menu.addItem (5, "Lock all markers", data != nullptr);
         menu.addItem (3, "Unlock all markers", anyLocked);
         menu.addItem (4, "Reset markers (back to automatic)", anyEdit);
     }
@@ -612,6 +641,7 @@ void WaveView::showViewMenu (float x)
         else if (r == 2) safe->zoomAll();
         else if (r == 3) safe->ed.proc.unlockAllMarkers();
         else if (r == 4) safe->ed.proc.resetMarkers();
+        else if (r == 5) safe->ed.proc.lockAllMarkers();
         safe->ed.refreshAll();
     });
 }

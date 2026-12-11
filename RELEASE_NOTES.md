@@ -1,6 +1,13 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.3.0
+### New in v1.3.1
+- **Marker 1 is free in TRANSIENT**: move or delete it, the next marker becomes 1. Everything before it does not play, DRAG MIDI keeps the timing. In GRID it stays at the start
+- **Faster marker editing**: click the marker strip at the top to add a marker, drag a marker out of the display to delete it, Cmd-click to lock or unlock
+- **Lock all markers** in the right-click menu: SENSITIVITY up, lock all, drag out the wrong ones, SENSITIVITY down
+- Deleting or moving a marker no longer lets another one move up in its place
+- Preview plays only while you hold the mouse; setting, moving or deleting markers plays nothing
+
+### v1.3.0
 - **ZOOM** in the display: mouse wheel or pinch zooms in at the mouse, down to single samples. Shift + wheel scrolls, the bar at the bottom shows the whole loop
 - **LOCK** like in ReCycle: every marker you add or move in TRANSIENT gets a lock and stays when you turn SENSITIVITY. Right-click a marker to lock, unlock, delete or zoom to its slice
 - Deleted markers stay deleted, also when you turn SENSITIVITY

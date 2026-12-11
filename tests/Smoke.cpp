@@ -351,6 +351,52 @@ int main()
         bool back = false;
         for (int v : d->slices) if (std::abs (v - del) < 1000) back = true;
         check (! back, "1.3: geloeschter Marker kommt nicht wieder");
+        // 1.3.1: nichts rueckt nach, Start-Marker frei, Lock all
+        {
+            setP ("sens", 0.7f); mq.reslice();
+            auto before = mq.getData()->slices;
+            int victim = -1;
+            for (size_t i = 1; i < before.size(); ++i) if (! mq.getData()->isLocked (before[i])) { victim = before[i]; break; }
+            mq.deleteMarker (victim);
+            auto after = mq.getData()->slices;
+            auto expect = before; expect.erase (std::find (expect.begin(), expect.end(), victim));
+            check (after == expect, "1.3.1: Loeschen laesst keinen anderen Marker nachruecken");
+            before = after;
+            int mv = -1;
+            for (size_t i = 1; i < before.size(); ++i) if (! mq.getData()->isLocked (before[i])) { mv = before[i]; break; }
+            mq.moveMarker (mv, mv + 211, false);
+            after = mq.getData()->slices;
+            expect = before; *std::find (expect.begin(), expect.end(), mv) = mv + 211; std::sort (expect.begin(), expect.end());
+            check (after == expect, "1.3.1: Verschieben laesst keinen anderen Marker nachruecken");
+            mq.deleteMarker (0);
+            auto dd = mq.getData();
+            check (dd->slices.front() > 0 && dd->slices.size() == after.size() - 1, "1.3.1: Start-Marker loeschbar, Marker 2 wird zur 1");
+            setP ("sens", 0.9f); mq.reslice(); setP ("sens", 0.7f); mq.reslice();
+            check (mq.getData()->slices.front() > 0, "1.3.1: Start bleibt weg, auch nach SENSITIVITY");
+            mq.lockAllMarkers();
+            dd = mq.getData();
+            bool all = true;
+            for (int v : dd->slices) if (! dd->isLocked (v)) all = false;
+            check (all, "1.3.1: Lock all");
+            setP ("sens", 0.0f); mq.reslice();
+            check (mq.getData()->slices == dd->slices, "1.3.1: nach Lock all bleibt alles bei SENSITIVITY 0");
+            mq.resetMarkers();
+            check (mq.getData()->slices.front() == 0, "1.3.1: Reset holt den Start zurueck");
+            setP ("sens", 1.0f); mq.reslice();
+        }
+        // 1.3.1: Vorhoeren stoppt beim Loslassen
+        {
+            juce::AudioBuffer<float> pb (2, 512); juce::MidiBuffer pm;
+            setP ("tr_on", 0.0f); setP ("dl_ret", -60.0f); setP ("rm_ret", -60.0f);
+            mq.previewSlice (0);
+            for (int k = 0; k < 4; ++k) { pb.clear(); mq.processBlock (pb, pm); }
+            const float on = pb.getMagnitude (0, 512);
+            mq.stopPreview();
+            for (int k = 0; k < 4; ++k) { pb.clear(); mq.processBlock (pb, pm); }
+            const float off = pb.getMagnitude (0, 512);
+            std::printf ("      Vorhoeren %.3f -> %.5f\n", on, off);
+            check (on > 0.001f && off < 0.001f, "1.3.1: Vorhoeren stoppt beim Loslassen");
+        }
         // 17 gesperrte Marker: 16 aktiv (inkl. Anfang), Rest grau
         for (int k = 1; k <= 20; ++k) mq.addMarker (k * (len / 21) + 7, false);
         d = mq.getData();

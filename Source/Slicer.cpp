@@ -101,7 +101,13 @@ Result computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
 
     if (s.transientMode)
     {
-        out.push_back (0);
+        auto startGone = [] (const std::vector<int>& v)
+        {
+            for (int q : v) if (q < 64) return true;
+            return false;
+        };
+        const bool keepStart = ! startGone (edits.removed) && ! startGone (edits.moved);
+        if (keepStart) out.push_back (0);
 
         // 1. gesperrte Marker: immer aktiv (bis zum Limit, der Rest grau)
         std::vector<int> locked;
@@ -122,7 +128,7 @@ Result computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
             const float thr = maxS * 0.6f * std::pow (0.02f / 0.6f, sens);
             // Untere Haelfte begrenzt auch die Anzahl: wenig = 4 Slices, ab 0.5 = 16.
             // Sonst gibt ein Loop mit gleich lauten Schlaegen (Shaker, Hats) immer 16.
-            // Gesperrte Marker zaehlen mit.
+            // Gesperrte und geloeschte Marker zaehlen mit, damit nichts nachrueckt.
             const int cap = juce::jlimit (2, maxSlices, (int) std::lround (4.0f + 24.0f * sens));
             // Kandidaten ueber der Schwelle, gleich starke nach Taktposition ordnen (Eins, Halbe, Viertel ...)
             struct C { int pos; float score; };
@@ -144,22 +150,51 @@ Result computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
             }
             std::stable_sort (cand.begin(), cand.end(), [] (const C& a, const C& b)
             { return a.score > b.score; });
-            auto near = [&] (const std::vector<int>& v, int p)
+            auto nearAny = [&] (const std::vector<int>& v, int p)
             {
                 for (int q : v) if (std::abs (q - p) < minGap) return true;
                 return false;
             };
+            // geloeschte Marker: jeder belegt genau einen Platz, damit nichts nachrueckt
+            std::vector<char> removedUsed (edits.removed.size(), 0);
+            auto hitRemoved = [&] (int p, bool& first)
+            {
+                for (size_t k = 0; k < edits.removed.size(); ++k)
+                {
+                    const int q = edits.removed[k];
+                    if (q >= 64 && std::abs (q - p) < minGap)
+                    {
+                        first = ! removedUsed[k];
+                        removedUsed[k] = 1;
+                        return true;
+                    }
+                }
+                return false;
+            };
+            bool movedNear = false;
+            int used = (int) out.size() + (startGone (edits.removed) ? 1 : 0);   // geloeschter Start belegt seinen Platz
             for (auto& c : cand)
             {
-                if (near (edits.removed, c.pos) || near (out, c.pos) || near (res.inactive, c.pos)) continue;
-                if ((int) out.size() < cap)
+                if (nearAny (out, c.pos) || nearAny (res.inactive, c.pos)) continue;
+                if (c.pos < minGap && ! keepStart) continue;
+                movedNear = false;
+                for (int q : edits.moved) if (q >= 64 && std::abs (q - c.pos) < minGap) movedNear = true;
+                if (movedNear) continue;
+                bool first = false;
+                if (hitRemoved (c.pos, first)) { if (first) ++used; continue; }   // Platz bleibt leer
+                if (used < cap)
+                {
                     out.push_back (snapToZeroCrossing (audio, c.pos, zcDist));
+                    ++used;
+                }
                 else if (cap == maxSlices && (int) res.inactive.size() < 48)
                     res.inactive.push_back (snapToZeroCrossing (audio, c.pos, zcDist));   // nur am 16er-Limit grau zeigen
                 else if (cap < maxSlices)
                     break;
             }
         }
+        std::sort (out.begin(), out.end());
+        if (out.empty()) out.push_back (0);
     }
     else
     {
@@ -181,9 +216,9 @@ Result computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
             }
             out.push_back (snapToZeroCrossing (audio, p, zcDist));
         }
+        out[0] = 0;
     }
 
-    out[0] = 0;
     std::sort (out.begin(), out.end());
     out.erase (std::unique (out.begin(), out.end(), [] (int a, int b) { return b - a < 64; }), out.end());
     std::sort (res.inactive.begin(), res.inactive.end());

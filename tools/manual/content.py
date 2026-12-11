@@ -26,11 +26,12 @@ CONTENT = {
  "sections": [
   ("#4d8dff", "DISPLAY", [
     ("LOAD", "Drop a WAV, AIFF or FLAC file on the window, or click the display or the file name. CHOP keeps a copy, so the project still works when the original moves."),
-    ("MARKERS", "Drag a marker to move it. Double-click a free spot to add one, double-click a marker to delete it. Markers snap to a zero crossing, hold Alt (Option) to place them freely."),
+    ("MARKERS", "Click the marker strip at the top to add a marker. Drag a marker to move it, drag it up or down out of the display to delete it. Double-click works too. Markers snap to a zero crossing, hold Alt (Option) to place them freely."),
+    ("START", "In TRANSIENT marker 1 can be moved or deleted, then the next marker becomes 1. Everything before it does not play, DRAG MIDI keeps the timing. In GRID marker 1 stays at the start."),
     ("ZOOM", "Mouse wheel or pinch zooms in at the mouse. Shift + wheel or a sideways swipe scrolls. When zoomed, the bar at the bottom shows the whole loop: drag it to scroll, double-click it to see the whole loop again."),
-    ("LOCK", "In TRANSIENT every marker you add or move gets a lock and stays when you turn SENSITIVITY. Right-click a marker to lock, unlock, delete or zoom to its slice. A deleted marker does not come back. Right-click a free spot for Unlock all and Reset markers."),
+    ("LOCK", "In TRANSIENT every marker you add or move gets a lock and stays when you turn SENSITIVITY. Cmd-click a marker to lock or unlock it, right-click for more. A deleted marker does not come back and no other one takes its place. Right-click a free spot for Lock all, Unlock all and Reset markers. Quick way: SENSITIVITY up, Lock all, drag out the wrong ones, SENSITIVITY down."),
     ("16 SLICES", "Locked markers always play. The rest of the 16 slices are filled with the strongest hits. Markers over 16 show as grey triangles at the bottom and do not play; lock one to make it play."),
-    ("SLICES", "Click a slice to hear it. Drag a slice onto a pad to put it there."),
+    ("SLICES", "Click and hold a slice to hear it, release to stop. Drag a slice onto a pad to put it there."),
     ("READOUT", "While you turn a control, the top line shows its name and value."),
   ]),
   ("#ff9a4d", "SLICE", [
@@ -106,11 +107,12 @@ CONTENT = {
  "sections": [
   ("#4d8dff", "DISPLAY", [
     ("LADEN", "Eine WAV-, AIFF- oder FLAC-Datei ins Fenster ziehen oder ins Display bzw. auf den Dateinamen klicken. CHOP legt eine Kopie an, das Projekt funktioniert auch, wenn das Original verschoben wird."),
-    ("MARKER", "Marker ziehen zum Verschieben. Doppelklick auf eine freie Stelle setzt einen, Doppelklick auf einen Marker löscht ihn. Marker rasten auf einem Nulldurchgang ein, mit gedrückter Alt-Taste (Option) frei setzen."),
+    ("MARKER", "Klick in die Marker-Leiste oben setzt einen Marker. Marker ziehen zum Verschieben, nach oben oder unten aus dem Display ziehen löscht ihn. Doppelklick geht auch. Marker rasten auf einem Nulldurchgang ein, mit gedrückter Alt-Taste (Option) frei setzen."),
+    ("START", "Bei TRANSIENT lässt sich Marker 1 verschieben oder löschen, dann wird der nächste Marker zur 1. Alles davor spielt nicht, DRAG MIDI behält das Timing. Bei GRID bleibt Marker 1 am Anfang."),
     ("ZOOM", "Mausrad oder Pinch zoomt an der Mausposition. Shift + Mausrad oder seitlich wischen scrollt. Beim Zoomen zeigt der Balken unten den ganzen Loop: ziehen zum Scrollen, Doppelklick zeigt wieder den ganzen Loop."),
-    ("LOCK", "Bei TRANSIENT bekommt jeder Marker, den du setzt oder verschiebst, ein Schloss und bleibt, wenn du SENSITIVITY drehst. Rechtsklick auf einen Marker: sperren, entsperren, löschen oder auf die Slice zoomen. Ein gelöschter Marker kommt nicht wieder. Rechtsklick auf eine freie Stelle: Unlock all und Reset markers."),
+    ("LOCK", "Bei TRANSIENT bekommt jeder Marker, den du setzt oder verschiebst, ein Schloss und bleibt, wenn du SENSITIVITY drehst. Cmd-Klick auf einen Marker sperrt oder entsperrt ihn, Rechtsklick zeigt mehr. Ein gelöschter Marker kommt nicht wieder, und kein anderer rückt nach. Rechtsklick auf eine freie Stelle: Lock all, Unlock all und Reset markers. Schneller Weg: SENSITIVITY hoch, Lock all, falsche Marker rausziehen, SENSITIVITY runter."),
     ("16 SLICES", "Gesperrte Marker spielen immer. Die restlichen der 16 Slices füllen die stärksten Schläge. Marker über 16 erscheinen als graue Dreiecke unten und spielen nicht; sperren holt einen dazu."),
-    ("SLICES", "Klick auf eine Slice spielt sie. Eine Slice auf ein Pad ziehen legt sie dort hin."),
+    ("SLICES", "Slice anklicken und halten spielt sie, loslassen stoppt. Eine Slice auf ein Pad ziehen legt sie dort hin."),
     ("ANZEIGE", "Beim Drehen zeigt die obere Zeile Name und Wert des Reglers."),
   ]),
   ("#ff9a4d", "SLICE", [

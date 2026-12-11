@@ -90,7 +90,8 @@ private:
     double peaksStart = -1.0, peaksLen = -1.0;
     double viewStart = 0.0, viewLen = 0.0;   // sichtbarer Ausschnitt in Samples
     int dragMarker = -1, pressSlice = -1, dragOrigPos = 0;
-    bool draggingSlice = false, draggingOverview = false, freeDrag = false;
+    bool draggingSlice = false, draggingOverview = false, freeDrag = false, dragOut = false, previewing = false;
+    static constexpr float laneH = 16.0f;   // Marker-Leiste oben: Klick setzt einen Marker
     double overviewGrab = 0.0;
     const void* audioId = nullptr;
 };

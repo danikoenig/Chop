@@ -526,7 +526,7 @@ void ChopProcessor::rebuild (std::shared_ptr<SampleData> d, bool keepPads)
     const int oldCount = (int) d->slices.size();
     for (int i = 0; i < numPads; ++i)
         if (d->padSlice[(size_t) i] != (i < oldCount ? i : -1)) identity = false;
-    Slicer::Edits ed { d->locked, d->removed };
+    Slicer::Edits ed { d->locked, d->removed, d->moved };
     auto r = Slicer::computeSlices (*d->audio, d->sampleRate, analysis, s, ed);
     d->slices = std::move (r.active);
     d->inactive = std::move (r.inactive);
@@ -564,9 +564,11 @@ void ChopProcessor::addMarker (int pos, bool zeroCross)
 void ChopProcessor::moveMarker (int from, int to, bool zeroCross)
 {
     auto cur = getData();
-    if (cur == nullptr || cur->audio == nullptr || from <= 0) return;
+    if (cur == nullptr || cur->audio == nullptr) return;
+    const bool tr = isTransientMode();
+    if (from <= 0 && ! tr) return;   // Grid: Start bleibt fix
     to = jlimit (64, jmax (64, cur->length() - 64), zeroCross ? snapZc (*cur, to) : to);
-    if (! isTransientMode())
+    if (! tr)
     {
         auto m = cur->slices;
         for (auto& v : m) if (v == from) v = to;
@@ -578,7 +580,7 @@ void ChopProcessor::moveMarker (int from, int to, bool zeroCross)
     if (it != d->locked.end()) *it = to;
     else
     {
-        d->removed.push_back (from);   // der automatische Marker soll dort nicht wieder auftauchen
+        d->moved.push_back (from);   // der automatische Marker soll dort nicht wieder auftauchen
         d->locked.push_back (to);
     }
     rebuild (d, true);
@@ -587,8 +589,10 @@ void ChopProcessor::moveMarker (int from, int to, bool zeroCross)
 void ChopProcessor::deleteMarker (int pos)
 {
     auto cur = getData();
-    if (cur == nullptr || pos <= 0) return;
-    if (! isTransientMode())
+    if (cur == nullptr) return;
+    const bool tr = isTransientMode();
+    if (pos <= 0 && ! tr) return;
+    if (! tr)
     {
         auto m = cur->slices;
         m.erase (std::remove (m.begin(), m.end(), pos), m.end());
@@ -612,6 +616,16 @@ void ChopProcessor::setMarkerLocked (int pos, bool lock)
     rebuild (d, true);
 }
 
+void ChopProcessor::lockAllMarkers()
+{
+    auto cur = getData();
+    if (cur == nullptr || ! isTransientMode()) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    for (int p : d->slices)
+        if (p >= 64 && ! d->isLocked (p)) d->locked.push_back (p);
+    rebuild (d, true);
+}
+
 void ChopProcessor::unlockAllMarkers()
 {
     auto cur = getData();
@@ -628,6 +642,7 @@ void ChopProcessor::resetMarkers()
     auto d = std::make_shared<SampleData> (*cur);
     d->locked.clear();
     d->removed.clear();
+    d->moved.clear();
     rebuild (d, true);
 }
 
@@ -678,11 +693,12 @@ void ChopProcessor::triggerPad (int pad, float velocity)
     uiMidi.addEvent (MidiMessage::noteOn (1, firstNote + pad, velocity), 0);
 }
 
-void ChopProcessor::previewSlice (int slice) { previewRequest.store (slice); }
+void ChopProcessor::previewSlice (int slice) { previewStopRequest.store (false); previewRequest.store (slice); }
+void ChopProcessor::stopPreview() { previewStopRequest.store (true); }
 
-void ChopProcessor::startVoice (int chan, int slice, float velocity, const SampleData& d)
+ChopProcessor::Voice* ChopProcessor::startVoice (int chan, int slice, float velocity, const SampleData& d)
 {
-    if (! isPositiveAndBelow (slice, (int) d.slices.size())) return;
+    if (! isPositiveAndBelow (slice, (int) d.slices.size())) return nullptr;
 
     // Mute Group: andere Pads derselben Gruppe (und das Pad selbst) abschneiden
     const int grp = roundToInt (cp[(size_t) chan].grp->load());
@@ -707,7 +723,7 @@ void ChopProcessor::startVoice (int chan, int slice, float velocity, const Sampl
         for (auto& v : voices) if (v.age > slot->age) slot = &v;
     }
     auto& v = *slot;
-    v.active = true; v.stopping = false;
+    v.active = true; v.stopping = false; v.preview = false;
     v.chan = chan; v.slice = slice;
     v.start = d.sliceStart (slice); v.end = d.sliceEnd (slice);
     v.pos = (double) v.start;
@@ -716,6 +732,7 @@ void ChopProcessor::startVoice (int chan, int slice, float velocity, const Sampl
     v.fade = 1.0f; v.fadeStep = 0.0f;
     v.age = 0;
     padHits[(size_t) chan].fetch_add (1);
+    return &v;
 }
 
 void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
@@ -877,7 +894,17 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         int chan = 0;
         for (int i = 0; i < numPads; ++i) if (d->padSlice[(size_t) i] == pv) { chan = i; break; }
         renderTo (0);
-        startVoice (chan, pv, 0.9f, *d);
+        if (auto* v = startVoice (chan, pv, 0.9f, *d)) v->preview = true;
+    }
+    if (previewStopRequest.exchange (false))
+    {
+        renderTo (0);
+        for (auto& v : voices)
+            if (v.active && v.preview && ! v.stopping)
+            {
+                v.stopping = true;
+                v.fadeStep = 1.0f / (float) jmax (1.0, sr * 0.01);
+            }
     }
     renderTo (n);
 
@@ -1209,6 +1236,8 @@ void ChopProcessor::getStateInformation (MemoryBlock& destData)
         StringArray rm; for (int v : d->removed) rm.add (String (v));
         s.setProperty ("locked", lk.joinIntoString (","), nullptr);
         s.setProperty ("removed", rm.joinIntoString (","), nullptr);
+        StringArray mv; for (int v : d->moved) mv.add (String (v));
+        s.setProperty ("moved", mv.joinIntoString (","), nullptr);
         state.appendChild (s, nullptr);
     }
     ValueTree ui ("UI");
@@ -1274,6 +1303,7 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
                 auto d0 = std::make_shared<SampleData> (*getData());
                 d0->locked = ints ("locked");
                 d0->removed = ints ("removed");
+                d0->moved = ints ("moved");
                 rebuild (d0, false);
             }
             else
@@ -1283,6 +1313,7 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
                     auto d0 = std::make_shared<SampleData> (*getData());
                     d0->locked = ints ("locked");
                     d0->removed = ints ("removed");
+                    d0->moved = ints ("moved");
                     publish (d0);
                 }
                 if (! starts.empty()) setSlices (starts, false);

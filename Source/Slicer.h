@@ -33,12 +33,14 @@ namespace Slicer
     struct Edits
     {
         std::vector<int> locked;      // Sample-Positionen, exakt (nicht erneut auf Nulldurchgang gesetzt)
-        std::vector<int> removed;     // Stellen, an denen kein automatischer Marker mehr entsteht
+        std::vector<int> removed;     // geloescht: kein automatischer Marker mehr, der Platz bleibt leer
+        std::vector<int> moved;       // verschoben: kein automatischer Marker mehr, Platz hat der gesperrte
+        // Position 0 in removed/moved: der Start-Marker ist weg, die erste Slice beginnt beim ersten Marker
     };
 
     struct Result
     {
-        std::vector<int> active;      // aufsteigend, erster = 0, hoechstens maxSlices
+        std::vector<int> active;      // aufsteigend (Grid: erster = 0), hoechstens maxSlices
         std::vector<int> inactive;    // Marker ueber dem 16er-Limit (grau angezeigt, spielen nicht)
     };
 
