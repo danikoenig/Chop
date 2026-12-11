@@ -1,6 +1,15 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.2.1
+### New in v1.3.0
+- **ZOOM** in the display: mouse wheel or pinch zooms in at the mouse, down to single samples. Shift + wheel scrolls, the bar at the bottom shows the whole loop
+- **LOCK** like in ReCycle: every marker you add or move in TRANSIENT gets a lock and stays when you turn SENSITIVITY. Right-click a marker to lock, unlock, delete or zoom to its slice
+- Deleted markers stay deleted, also when you turn SENSITIVITY
+- **16 active slices with priority**: locked markers always play, the strongest hits fill up the rest. Markers over 16 show grey and do not play
+- SENSITIVITY all the way left: only your locked markers stay
+- **Alt (Option)** places or moves a marker without snapping to a zero crossing
+- Right-click a free spot: Show whole loop, Unlock all markers, Reset markers
+
+### v1.2.1
 - **SENSITIVITY** now also works on loops with evenly loud hits (shaker, hats): low values give few slices (from 4), from the middle up to 16. With equal hits the ones on the beat win
 - **×** in the display removes the sample, the slot is empty again
 - **Init** in the settings menu: empty slot, all settings back to start

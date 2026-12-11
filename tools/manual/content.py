@@ -26,13 +26,16 @@ CONTENT = {
  "sections": [
   ("#4d8dff", "DISPLAY", [
     ("LOAD", "Drop a WAV, AIFF or FLAC file on the window, or click the display or the file name. CHOP keeps a copy, so the project still works when the original moves."),
-    ("MARKERS", "Drag a marker to move it. Double-click a free spot to add one (max. 16), double-click a marker to delete it. Markers always snap to a zero crossing."),
+    ("MARKERS", "Drag a marker to move it. Double-click a free spot to add one, double-click a marker to delete it. Markers snap to a zero crossing, hold Alt (Option) to place them freely."),
+    ("ZOOM", "Mouse wheel or pinch zooms in at the mouse. Shift + wheel or a sideways swipe scrolls. When zoomed, the bar at the bottom shows the whole loop: drag it to scroll, double-click it to see the whole loop again."),
+    ("LOCK", "In TRANSIENT every marker you add or move gets a lock and stays when you turn SENSITIVITY. Right-click a marker to lock, unlock, delete or zoom to its slice. A deleted marker does not come back. Right-click a free spot for Unlock all and Reset markers."),
+    ("16 SLICES", "Locked markers always play. The rest of the 16 slices are filled with the strongest hits. Markers over 16 show as grey triangles at the bottom and do not play; lock one to make it play."),
     ("SLICES", "Click a slice to hear it. Drag a slice onto a pad to put it there."),
     ("READOUT", "While you turn a control, the top line shows its name and value."),
   ]),
   ("#ff9a4d", "SLICE", [
     ("MODE", "TRANSIENT cuts at the hits. GRID cuts into equal parts."),
-    ("SENSITIVITY", "TRANSIENT only: more sensitivity, more slices. Low values give few slices (from 4), from the middle up to 16. With evenly loud hits (shaker, hats) the ones on the beat win."),
+    ("SENSITIVITY", "TRANSIENT only: more sensitivity, more slices. Low values give few slices (from 4), from the middle up to 16. With evenly loud hits (shaker, hats) the ones on the beat win. All the way left only the locked markers stay."),
     ("BARS", "Length of the loop: 1, 2, 4 or 8 bars. Gives the original tempo and the MIDI export. When you load a loop, CHOP picks the value that fits the host tempo."),
     ("EJECT", "The × in the display removes the sample. The slot is empty, the mixer stays."),
     ("SLICES / SNAP", "GRID only: 4, 8 or 16 slices. SNAP moves each cut to the nearest hit, good for loops with swing."),
@@ -77,7 +80,7 @@ CONTENT = {
    ("Print a performance", "Let the DAW play, ride faders and delay sends for a few bars, then drag DRAG TAKE onto an audio track."),
  ],
  "tips": [
-   "Everything is stored in the DAW project, including the loop, markers and pad layout.",
+   "Everything is stored in the DAW project, including the loop, markers, locks and pad layout.",
    "Every control can be automated, also on the hidden bank.",
    "CHOP runs in the host tempo; delay times follow it.",
  ],
@@ -103,13 +106,16 @@ CONTENT = {
  "sections": [
   ("#4d8dff", "DISPLAY", [
     ("LADEN", "Eine WAV-, AIFF- oder FLAC-Datei ins Fenster ziehen oder ins Display bzw. auf den Dateinamen klicken. CHOP legt eine Kopie an, das Projekt funktioniert auch, wenn das Original verschoben wird."),
-    ("MARKER", "Marker ziehen zum Verschieben. Doppelklick auf eine freie Stelle setzt einen (max. 16), Doppelklick auf einen Marker löscht ihn. Marker liegen immer auf einem Nulldurchgang."),
+    ("MARKER", "Marker ziehen zum Verschieben. Doppelklick auf eine freie Stelle setzt einen, Doppelklick auf einen Marker löscht ihn. Marker rasten auf einem Nulldurchgang ein, mit gedrückter Alt-Taste (Option) frei setzen."),
+    ("ZOOM", "Mausrad oder Pinch zoomt an der Mausposition. Shift + Mausrad oder seitlich wischen scrollt. Beim Zoomen zeigt der Balken unten den ganzen Loop: ziehen zum Scrollen, Doppelklick zeigt wieder den ganzen Loop."),
+    ("LOCK", "Bei TRANSIENT bekommt jeder Marker, den du setzt oder verschiebst, ein Schloss und bleibt, wenn du SENSITIVITY drehst. Rechtsklick auf einen Marker: sperren, entsperren, löschen oder auf die Slice zoomen. Ein gelöschter Marker kommt nicht wieder. Rechtsklick auf eine freie Stelle: Unlock all und Reset markers."),
+    ("16 SLICES", "Gesperrte Marker spielen immer. Die restlichen der 16 Slices füllen die stärksten Schläge. Marker über 16 erscheinen als graue Dreiecke unten und spielen nicht; sperren holt einen dazu."),
     ("SLICES", "Klick auf eine Slice spielt sie. Eine Slice auf ein Pad ziehen legt sie dort hin."),
     ("ANZEIGE", "Beim Drehen zeigt die obere Zeile Name und Wert des Reglers."),
   ]),
   ("#ff9a4d", "SLICE", [
     ("MODE", "TRANSIENT schneidet an den Schlägen. GRID schneidet in gleiche Teile."),
-    ("SENSITIVITY", "Nur TRANSIENT: mehr Sensitivity, mehr Slices. Tiefe Werte geben wenige Slices (ab 4), ab der Mitte bis 16. Bei gleich lauten Schlägen (Shaker, Hats) gewinnen die auf dem Beat."),
+    ("SENSITIVITY", "Nur TRANSIENT: mehr Sensitivity, mehr Slices. Tiefe Werte geben wenige Slices (ab 4), ab der Mitte bis 16. Bei gleich lauten Schlägen (Shaker, Hats) gewinnen die auf dem Beat. Ganz links bleiben nur die gesperrten Marker."),
     ("BARS", "Länge des Loops: 1, 2, 4 oder 8 Takte. Ergibt das Original-Tempo und den MIDI-Export. Beim Laden wählt CHOP den Wert, der zum Host-Tempo passt."),
     ("AUSWERFEN", "Das × im Display wirft den Sample aus. Der Slot ist leer, der Mixer bleibt."),
     ("SLICES / SNAP", "Nur GRID: 4, 8 oder 16 Slices. SNAP schiebt jeden Schnitt auf den nächsten Schlag, gut für Loops mit Swing."),
@@ -154,7 +160,7 @@ CONTENT = {
    ("Performance festhalten", "Die DAW laufen lassen, ein paar Takte lang Fader und Delay-Sends fahren, dann DRAG TAKE auf eine Audiospur ziehen."),
  ],
  "tips": [
-   "Alles wird im DAW-Projekt gespeichert, auch Loop, Marker und Pad-Belegung.",
+   "Alles wird im DAW-Projekt gespeichert, auch Loop, Marker, Locks und Pad-Belegung.",
    "Jeder Regler ist automatisierbar, auch auf der versteckten Bank.",
    "CHOP läuft im DAW-Tempo, die Delay-Zeiten folgen ihm.",
  ],

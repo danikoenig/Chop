@@ -181,43 +181,112 @@ void DragExportButton::mouseDrag (const MouseEvent& e)
 //==============================================================================
 WaveView::WaveView (ChopEditor& e) : ed (e) { setRepaintsOnMouseActivity (false); }
 
-const std::vector<int>& WaveView::marks() const
-{
-    static const std::vector<int> none;
-    if (dragMarker >= 0) return editMarks;
-    return data ? data->slices : none;
-}
-
 void WaveView::refresh()
 {
+    if (dragMarker >= 0) return;   // waehrend des Ziehens nichts austauschen, mouseUp holt nach
     data = ed.proc.getData();
+    const void* id = data ? (const void*) data->audio.get() : nullptr;
+    if (id != audioId) { audioId = id; zoomAll(); }
+    rebuildMarks();
     version = -1;
     repaint();
 }
 
+void WaveView::zoomAll()
+{
+    viewStart = 0.0;
+    viewLen = data ? (double) data->length() : 0.0;
+    repaint();
+}
+
+void WaveView::rebuildMarks()
+{
+    mk.clear();
+    if (! data) return;
+    for (size_t i = 0; i < data->slices.size(); ++i)
+        mk.push_back ({ data->slices[i], true, i == 0 || data->isLocked (data->slices[i]) });
+    for (int p : data->inactive)
+        mk.push_back ({ p, false, data->isLocked (p) });
+    std::sort (mk.begin(), mk.end(), [] (const Mk& a, const Mk& b) { return a.pos < b.pos; });
+}
+
+bool WaveView::zoomed() const { return data && viewLen < (double) data->length() - 0.5; }
+
+void WaveView::clampView()
+{
+    if (! data || data->length() == 0) return;
+    const double len = (double) data->length();
+    viewLen = jlimit (jmin (len, 48.0), len, viewLen);
+    viewStart = jlimit (0.0, len - viewLen, viewStart);
+}
+
+void WaveView::zoomAround (float x, double factor)
+{
+    if (! data || data->length() == 0) return;
+    const double anchor = xToPos (x);
+    const double frac = (double) x / jmax (1, getWidth());
+    viewLen *= factor;
+    clampView();
+    viewStart = anchor - frac * viewLen;
+    clampView();
+    repaint();
+}
+
+void WaveView::scrollBy (double samples)
+{
+    viewStart += samples;
+    clampView();
+    repaint();
+}
+
+Rectangle<float> WaveView::overviewBar() const
+{
+    return { 0.0f, (float) getHeight() - 7.0f, (float) getWidth(), 7.0f };
+}
+
+double WaveView::xToPos (float x) const
+{
+    if (getWidth() <= 0) return 0.0;
+    return viewStart + (double) x / (double) getWidth() * viewLen;
+}
 int WaveView::xToSample (float x) const
 {
     if (! data || data->length() == 0) return 0;
-    return jlimit (0, data->length() - 1, roundToInt ((double) x / (double) getWidth() * data->length()));
+    return jlimit (0, data->length() - 1, (int) std::lround (xToPos (x)));
 }
-float WaveView::sampleToX (int s) const
+float WaveView::sampleToX (double s) const
 {
-    if (! data || data->length() == 0) return 0.0f;
-    return (float) ((double) s / (double) data->length() * getWidth());
+    if (viewLen <= 0.0) return 0.0f;
+    return (float) ((s - viewStart) / viewLen * getWidth());
 }
 int WaveView::markerAt (float x) const
 {
-    const auto& m = marks();
-    for (int i = 1; i < (int) m.size(); ++i)
-        if (std::abs (sampleToX (m[(size_t) i]) - x) < 5.0f) return i;
-    return -1;
+    int best = -1;
+    float bestD = 6.0f;
+    for (int i = 0; i < (int) mk.size(); ++i)
+    {
+        if (mk[(size_t) i].pos == 0) continue;
+        const float d = std::abs (sampleToX (mk[(size_t) i].pos) - x);
+        if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
 }
 int WaveView::sliceAt (int sample) const
 {
-    const auto& m = marks();
+    if (! data) return 0;
     int s = 0;
-    for (int i = 0; i < (int) m.size(); ++i) if (m[(size_t) i] <= sample) s = i;
+    for (int i = 0; i < (int) data->slices.size(); ++i) if (data->slices[(size_t) i] <= sample) s = i;
     return s;
+}
+
+static void drawPadlock (Graphics& g, float x, float y, Colour c)
+{
+    // 6 x 8 px: Buegel oben, Koerper unten
+    g.setColour (c);
+    Path shackle;
+    shackle.addCentredArc (x + 3.0f, y + 3.2f, 1.9f, 2.2f, 0.0f, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true);
+    g.strokePath (shackle, PathStrokeType (1.1f));
+    g.fillRoundedRectangle (x, y + 3.4f, 6.0f, 4.6f, 0.8f);
 }
 
 void WaveView::paint (Graphics& g)
@@ -231,70 +300,181 @@ void WaveView::paint (Graphics& g)
         g.drawText ("DROP A LOOP HERE  (WAV / AIFF)   OR CLICK TO LOAD", getLocalBounds(), Justification::centred);
         return;
     }
-    if (version != ed.proc.dataVersion.load() || peaksW != w)
+    if (viewLen <= 0.0) zoomAll();
+    const auto& a = *data->audio;
+    const int len = a.getNumSamples();
+    const double spp = viewLen / jmax (1, w);   // Samples pro Pixel
+    auto mono = [&a] (int s) { return 0.5f * (a.getSample (0, s) + a.getSample (1, s)); };
+
+    if (spp >= 1.0 && (version != ed.proc.dataVersion.load() || peaksW != w || std::abs (peaksStart - viewStart) > 1.0e-6 || std::abs (peaksLen - viewLen) > 1.0e-6))
     {
         version = ed.proc.dataVersion.load();
-        peaksW = w;
+        peaksW = w; peaksStart = viewStart; peaksLen = viewLen;
         peaks.assign ((size_t) w * 2, 0.0f);
-        const auto& a = *data->audio;
-        const int len = a.getNumSamples();
         for (int x = 0; x < w; ++x)
         {
-            const int s0 = (int) ((int64) x * len / w), s1 = jmax (s0 + 1, (int) ((int64) (x + 1) * len / w));
+            const int s0 = jlimit (0, len, (int) (viewStart + x * spp));
+            const int s1 = jlimit (0, len, jmax (s0 + 1, (int) (viewStart + (x + 1) * spp)));
             float mn = 0.0f, mx = 0.0f;
-            for (int s = s0; s < s1 && s < len; ++s)
+            for (int s = s0; s < s1; ++s)
             {
-                const float v = 0.5f * (a.getSample (0, s) + a.getSample (1, s));
+                const float v = mono (s);
                 mn = jmin (mn, v); mx = jmax (mx, v);
             }
             peaks[(size_t) x * 2] = mn; peaks[(size_t) x * 2 + 1] = mx;
         }
     }
 
-    const auto& m = marks();
+    const auto& sl = data->slices;
     const int sel = ed.selectedSlice();
-    if (isPositiveAndBelow (sel, (int) m.size()))
+    if (isPositiveAndBelow (sel, (int) sl.size()))
     {
-        const float x0 = sampleToX (m[(size_t) sel]);
-        const float x1 = sel + 1 < (int) m.size() ? sampleToX (m[(size_t) sel + 1]) : (float) w;
+        const float x0 = sampleToX (sl[(size_t) sel]);
+        const float x1 = sel + 1 < (int) sl.size() ? sampleToX (sl[(size_t) sel + 1]) : sampleToX (len);
         g.setColour (T.acc.withAlpha (0.12f));
-        g.fillRect (x0, 0.0f, x1 - x0, (float) h);
+        g.fillRect (jmax (0.0f, x0), 0.0f, jmin ((float) w, x1) - jmax (0.0f, x0), (float) h);
     }
     const float mid = (float) h * 0.5f, amp = (float) h * 0.46f;
     g.setColour (T.wave.withAlpha (0.18f));
     g.drawHorizontalLine ((int) mid, 0.0f, (float) w);
     g.setColour (T.wave);
-    for (int x = 0; x < w; ++x)
+    if (spp >= 1.0)
     {
-        const float y0 = mid - peaks[(size_t) x * 2 + 1] * amp, y1 = mid - peaks[(size_t) x * 2] * amp;
-        g.fillRect ((float) x, y0, 1.0f, jmax (1.0f, y1 - y0));
+        for (int x = 0; x < w; ++x)
+        {
+            const float y0 = mid - peaks[(size_t) x * 2 + 1] * amp, y1 = mid - peaks[(size_t) x * 2] * amp;
+            g.fillRect ((float) x, y0, 1.0f, jmax (1.0f, y1 - y0));
+        }
     }
-    for (int i = 0; i < (int) m.size(); ++i)
+    else
     {
-        const float x = sampleToX (m[(size_t) i]);
+        // ganz nah: einzelne Samples als Linie, ab 6 px Abstand mit Punkten
+        Path p;
+        const int s0 = jmax (0, (int) std::floor (viewStart) - 1), s1 = jmin (len - 1, (int) std::ceil (viewStart + viewLen) + 1);
+        for (int s = s0; s <= s1; ++s)
+        {
+            const float x = sampleToX (s), y = mid - mono (s) * amp;
+            if (s == s0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+        }
+        g.strokePath (p, PathStrokeType (1.2f));
+        if (1.0 / spp >= 6.0)
+            for (int s = s0; s <= s1; ++s)
+                g.fillEllipse (sampleToX (s) - 1.5f, mid - mono (s) * amp - 1.5f, 3.0f, 3.0f);
+    }
+
+    // Marker: aktiv = Akzentfarbe mit Nummer oben, grau = ueber dem 16er-Limit (Dreieck unten),
+    // Schloss = gesperrt. Graue zuerst, damit die aktiven obenauf liegen.
+    g.setFont (ed.lnf.F (9.0f));
+    const float bottom = (float) h - (zoomed() ? 9.0f : 1.0f);
+    for (int i = 0; i < (int) mk.size(); ++i)
+    {
+        const auto& m = mk[(size_t) i];
+        if (m.active) continue;
+        const float x = sampleToX (m.pos);
+        if (x < -10.0f || x > (float) w + 10.0f) continue;
+        const Colour c = T.textDim.withAlpha (i == dragMarker ? 0.9f : 0.45f);
+        g.setColour (c.withMultipliedAlpha (0.6f));
+        g.fillRect (x, 0.0f, 1.0f, bottom);
+        g.setColour (c);
+        Path tri;
+        tri.addTriangle (x - 4.0f, bottom, x + 4.0f, bottom, x, bottom - 6.0f);
+        g.fillPath (tri);
+        if (m.locked) drawPadlock (g, x + 5.0f, bottom - 8.0f, c);
+    }
+    int activeIdx = 0;
+    for (int i = 0; i < (int) mk.size(); ++i)
+    {
+        const auto& m = mk[(size_t) i];
+        if (! m.active) continue;
+        const int num = ++activeIdx;
+        const float x = sampleToX (m.pos);
+        if (x < -40.0f || x > (float) w + 2.0f) continue;
         g.setColour (T.acc);
-        g.fillRect (x, 0.0f, 1.5f, (float) h);
-        const String n (i + 1);
-        g.setFont (ed.lnf.F (9.0f));
-        const int tw = (int) GlyphArrangement::getStringWidth (g.getCurrentFont(), n) + 6;
-        g.fillRoundedRectangle ((float) x + 2.0f, 2.0f, (float) tw, 12.0f, 2.0f);
+        g.fillRect (x, 0.0f, i == dragMarker ? 2.0f : 1.5f, (float) h);
+        const String n (num);
+        const bool lockIcon = m.locked && m.pos > 0;
+        float tw = GlyphArrangement::getStringWidth (g.getCurrentFont(), n) + 6.0f;
+        if (lockIcon) tw += 8.0f;
+        g.fillRoundedRectangle (x + 2.0f, 2.0f, tw, 12.0f, 2.0f);
         g.setColour (T.inset);
-        g.drawText (n, (int) x + 2, 2, tw, 12, Justification::centred, false);
+        g.drawText (n, (int) x + 2, 2, (int) tw - (lockIcon ? 8 : 0), 12, Justification::centred, false);
+        if (lockIcon)
+            drawPadlock (g, x + 2.0f + tw - 9.0f, 4.0f, T.inset);
+    }
+
+    // Uebersicht beim Zoomen: ganzer Loop unten, heller Bereich = sichtbarer Ausschnitt
+    if (zoomed())
+    {
+        const auto r = overviewBar();
+        g.setColour (T.inset.withAlpha (0.85f));
+        g.fillRect (r);
+        g.setColour (T.wave.withAlpha (0.25f));
+        g.fillRect (r.reduced (0.0f, 2.0f));
+        g.setColour (T.acc.withAlpha (0.35f));
+        for (int p : sl) g.fillRect ((float) p / len * r.getWidth(), r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
+        const float tx = (float) (viewStart / len) * r.getWidth();
+        const float twid = jmax (6.0f, (float) (viewLen / len) * r.getWidth());
+        g.setColour (T.acc.withAlpha (draggingOverview ? 0.9f : 0.65f));
+        g.fillRoundedRectangle (tx, r.getY() + 1.0f, twid, r.getHeight() - 2.0f, 2.0f);
     }
 }
 
 void WaveView::mouseMove (const MouseEvent& e)
 {
-    setMouseCursor (data && markerAt (e.position.x) > 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+    if (! data) { setMouseCursor (MouseCursor::NormalCursor); return; }
+    if (zoomed() && overviewBar().contains (e.position)) setMouseCursor (MouseCursor::DraggingHandCursor);
+    else setMouseCursor (markerAt (e.position.x) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+}
+
+void WaveView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
+{
+    if (! data || data->length() == 0) return;
+    const bool horizontal = e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY);
+    if (horizontal)
+    {
+        const float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
+        scrollBy (-(double) d * viewLen * 0.6);
+        return;
+    }
+    const float dy = w.isReversed ? -w.deltaY : w.deltaY;
+    zoomAround (e.position.x, std::exp (-(double) dy * 2.0));
+}
+
+void WaveView::mouseMagnify (const MouseEvent& e, float scale)
+{
+    if (scale > 0.0f) zoomAround (e.position.x, 1.0 / scale);
 }
 
 void WaveView::mouseDown (const MouseEvent& e)
 {
     draggingSlice = false;
-    if (! data || data->length() == 0) { ed.openFileChooser(); return; }
-    dragMarker = markerAt (e.position.x);
-    if (dragMarker > 0) { editMarks = data->slices; return; }
+    draggingOverview = false;
     dragMarker = -1;
+    if (! data || data->length() == 0) { ed.openFileChooser(); return; }
+    const int hit = markerAt (e.position.x);
+    if (e.mods.isPopupMenu())
+    {
+        if (hit >= 0) showMarkerMenu (hit);
+        else showViewMenu (e.position.x);
+        return;
+    }
+    if (zoomed() && overviewBar().contains (e.position))
+    {
+        draggingOverview = true;
+        const double pos = (double) e.position.x / getWidth() * data->length();
+        overviewGrab = (pos >= viewStart && pos <= viewStart + viewLen) ? pos - viewStart : viewLen * 0.5;
+        viewStart = pos - overviewGrab;
+        clampView();
+        repaint();
+        return;
+    }
+    if (hit >= 0)
+    {
+        dragMarker = hit;
+        dragOrigPos = mk[(size_t) hit].pos;
+        freeDrag = e.mods.isAltDown();
+        return;
+    }
     pressSlice = sliceAt (xToSample (e.position.x));
     ed.selectSlice (pressSlice);
     ed.proc.previewSlice (pressSlice);
@@ -303,11 +483,25 @@ void WaveView::mouseDown (const MouseEvent& e)
 void WaveView::mouseDrag (const MouseEvent& e)
 {
     if (! data) return;
-    if (dragMarker > 0)
+    if (draggingOverview)
     {
-        const int lo = editMarks[(size_t) dragMarker - 1] + 64;
-        const int hi = dragMarker + 1 < (int) editMarks.size() ? editMarks[(size_t) dragMarker + 1] - 64 : data->length() - 64;
-        editMarks[(size_t) dragMarker] = jlimit (lo, jmax (lo, hi), xToSample (e.position.x));
+        viewStart = (double) e.position.x / getWidth() * data->length() - overviewGrab;
+        clampView();
+        repaint();
+        return;
+    }
+    if (dragMarker >= 0)
+    {
+        // am Rand mitscrollen, wenn gezoomt
+        if (zoomed())
+        {
+            if (e.position.x < 0.0f) scrollBy (-viewLen * 0.02);
+            if (e.position.x > (float) getWidth()) scrollBy (viewLen * 0.02);
+        }
+        const int lo = mk[(size_t) dragMarker - 1].pos + 64;
+        const int hi = dragMarker + 1 < (int) mk.size() ? mk[(size_t) dragMarker + 1].pos - 64 : data->length() - 64;
+        mk[(size_t) dragMarker].pos = jlimit (lo, jmax (lo, hi), xToSample (e.position.x));
+        freeDrag = e.mods.isAltDown();
         repaint();
         return;
     }
@@ -329,32 +523,97 @@ void WaveView::mouseDrag (const MouseEvent& e)
 
 void WaveView::mouseUp (const MouseEvent&)
 {
-    if (dragMarker > 0 && data)
-    {
-        auto m = editMarks;
-        auto& v = m[(size_t) dragMarker];
-        v = Slicer::snapToZeroCrossing (*data->audio, v, (int) (data->sampleRate * 0.002));
-        dragMarker = -1;
-        ed.proc.setSlices (m, true);
-    }
+    const int m = dragMarker;
     dragMarker = -1;
     draggingSlice = false;
+    if (draggingOverview) { draggingOverview = false; repaint(); return; }
+    if (m >= 0 && data)
+    {
+        const int to = mk[(size_t) m].pos;
+        if (to != dragOrigPos)
+            ed.proc.moveMarker (dragOrigPos, to, ! freeDrag);
+        else if (mk[(size_t) m].active)
+        {
+            // Klick auf einen Marker: Slice ab dort waehlen und vorhoeren
+            const int s = sliceAt (to);
+            ed.selectSlice (s);
+            ed.proc.previewSlice (s);
+        }
+        ed.refreshAll();
+    }
 }
 
 void WaveView::mouseDoubleClick (const MouseEvent& e)
 {
     if (! data || data->length() == 0) return;
-    auto m = data->slices;
-    const int mk = markerAt (e.position.x);
-    if (mk > 0)
-        m.erase (m.begin() + mk);
-    else
-    {
-        if ((int) m.size() >= Slicer::maxSlices) return;
-        m.push_back (Slicer::snapToZeroCrossing (*data->audio, xToSample (e.position.x), (int) (data->sampleRate * 0.002)));
-    }
     dragMarker = -1;
-    ed.proc.setSlices (m, true);
+    if (zoomed() && overviewBar().contains (e.position)) { zoomAll(); return; }
+    const int hit = markerAt (e.position.x);
+    if (hit >= 0) ed.proc.deleteMarker (mk[(size_t) hit].pos);
+    else ed.proc.addMarker (xToSample (e.position.x), ! e.mods.isAltDown());
+    ed.refreshAll();
+}
+
+void WaveView::showMarkerMenu (int index)
+{
+    const auto m = mk[(size_t) index];
+    const bool tr = ed.proc.isTransientMode();
+    PopupMenu menu;
+    menu.setLookAndFeel (&ed.lnf);
+    menu.addSectionHeader (m.active ? "MARKER " + String (sliceAt (m.pos) + 1) : String ("MARKER (INACTIVE, OVER 16)"));
+    if (tr) menu.addItem (1, m.locked ? "Unlock" : "Lock", true, m.locked);
+    menu.addItem (2, "Delete marker");
+    if (m.active) menu.addItem (3, "Preview slice");
+    menu.addSeparator();
+    menu.addItem (4, "Zoom to slice", m.active);
+    menu.showMenuAsync (PopupMenu::Options().withMousePosition(),
+                        [safe = Component::SafePointer<WaveView> (this), m] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        auto& p = safe->ed.proc;
+        if (r == 1) p.setMarkerLocked (m.pos, ! m.locked);
+        else if (r == 2) p.deleteMarker (m.pos);
+        else if (r == 3) { const int s = safe->sliceAt (m.pos); safe->ed.selectSlice (s); p.previewSlice (s); }
+        else if (r == 4 && safe->data)
+        {
+            const int s = safe->sliceAt (m.pos);
+            const auto& sl = safe->data->slices;
+            const double a = sl[(size_t) s], b = s + 1 < (int) sl.size() ? sl[(size_t) s + 1] : safe->data->length();
+            const double pad = (b - a) * 0.15;
+            safe->viewStart = a - pad; safe->viewLen = (b - a) + 2.0 * pad;
+            safe->clampView();
+        }
+        safe->ed.refreshAll();
+    });
+}
+
+void WaveView::showViewMenu (float x)
+{
+    const bool tr = ed.proc.isTransientMode();
+    const bool anyLocked = data && ! data->locked.empty();
+    const bool anyEdit = data && (anyLocked || ! data->removed.empty());
+    PopupMenu menu;
+    menu.setLookAndFeel (&ed.lnf);
+    menu.addSectionHeader ("DISPLAY");
+    menu.addItem (1, "Zoom in here");
+    menu.addItem (2, "Show whole loop", zoomed());
+    if (tr)
+    {
+        menu.addSeparator();
+        menu.addSectionHeader ("MARKERS");
+        menu.addItem (3, "Unlock all markers", anyLocked);
+        menu.addItem (4, "Reset markers (back to automatic)", anyEdit);
+    }
+    menu.showMenuAsync (PopupMenu::Options().withMousePosition(),
+                        [safe = Component::SafePointer<WaveView> (this), x] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        if (r == 1) safe->zoomAround (x, 0.25);
+        else if (r == 2) safe->zoomAll();
+        else if (r == 3) safe->ed.proc.unlockAllMarkers();
+        else if (r == 4) safe->ed.proc.resetMarkers();
+        safe->ed.refreshAll();
+    });
 }
 
 //==============================================================================
@@ -1055,7 +1314,9 @@ void ChopEditor::paintContent (Graphics& g)
         {
             g.setColour (T.textDim);
             const bool tr = proc.apvts.getRawParameterValue ("mode")->load() < 0.5f;
-            info = (d ? String ((int) d->slices.size()) : String ("0")) + " SLICES  ·  " + (tr ? "TRANSIENT" : "GRID");
+            info = (d ? String ((int) d->slices.size()) : String ("0")) + " SLICES  ·  ";
+            if (d != nullptr && tr && ! d->locked.empty()) info << (int) d->locked.size() << " LOCKED  ·  ";
+            info << (tr ? "TRANSIENT" : "GRID");
         }
         if (d != nullptr)
         {

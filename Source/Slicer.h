@@ -28,9 +28,24 @@ namespace Slicer
 
     Analysis analyse (const juce::AudioBuffer<float>& audio, double sampleRate);
 
-    // Liefert aufsteigende Startpunkte (erster = 0), hoechstens maxSlices
-    std::vector<int> computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
-                                    const Analysis& an, const Settings& s);
+    // Handarbeit im Transient-Mode (wie ReCycle): gesperrte Marker bleiben immer,
+    // geloeschte automatische Marker kommen nicht wieder
+    struct Edits
+    {
+        std::vector<int> locked;      // Sample-Positionen, exakt (nicht erneut auf Nulldurchgang gesetzt)
+        std::vector<int> removed;     // Stellen, an denen kein automatischer Marker mehr entsteht
+    };
+
+    struct Result
+    {
+        std::vector<int> active;      // aufsteigend, erster = 0, hoechstens maxSlices
+        std::vector<int> inactive;    // Marker ueber dem 16er-Limit (grau angezeigt, spielen nicht)
+    };
+
+    // Transient: erst gesperrte Marker, dann die staerksten Transienten bis zum Limit.
+    // Grid: Raster, Edits werden ignoriert.
+    Result computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
+                         const Analysis& an, const Settings& s, const Edits& edits = {});
 
     // naechster Nulldurchgang (Mono-Summe) innerhalb von +-maxDist Samples, bevorzugt davor
     int snapToZeroCrossing (const juce::AudioBuffer<float>& audio, int pos, int maxDist);

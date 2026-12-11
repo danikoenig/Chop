@@ -446,16 +446,7 @@ bool ChopProcessor::loadFile (const File& f, bool guessBars)
         if (bestErr < 0.2)   // nur bei klarer Uebereinstimmung (rund 20 %)
             if (auto* pb = apvts.getParameter ("bars")) pb->setValueNotifyingHost (pb->convertTo0to1 ((float) best));
     }
-    Slicer::Settings s;
-    s.transientMode = pMode->load() < 0.5f;
-    s.sensitivity = pSens->load();
-    s.gridSlices = 4 << roundToInt (pSlices->load());
-    s.snap = pSnap->load() > 0.5f;
-    lastSettings = s; haveSettings = true;
-    d->slices = Slicer::computeSlices (*buf, d->sampleRate, analysis, s);
-    for (int i = 0; i < numPads; ++i)
-        d->padSlice[(size_t) i] = i < (int) d->slices.size() ? i : -1;
-    publish (d);
+    rebuild (d, false);
     return true;
 }
 
@@ -505,6 +496,7 @@ void ChopProcessor::setSlices (std::vector<int> starts, bool keepPadMap)
     if (starts.empty() || starts.front() != 0) starts.insert (starts.begin(), 0);
     if ((int) starts.size() > Slicer::maxSlices) starts.resize ((size_t) Slicer::maxSlices);
     d->slices = starts;
+    d->inactive.clear();
     for (int i = 0; i < numPads; ++i)
     {
         auto& ps = d->padSlice[(size_t) i];
@@ -512,6 +504,131 @@ void ChopProcessor::setSlices (std::vector<int> starts, bool keepPadMap)
         else if (ps >= (int) starts.size()) ps = -1;
     }
     publish (d);
+}
+
+Slicer::Settings ChopProcessor::currentSettings() const
+{
+    Slicer::Settings s;
+    s.transientMode = pMode->load() < 0.5f;
+    s.sensitivity = pSens->load();
+    s.gridSlices = 4 << roundToInt (pSlices->load());
+    s.snap = pSnap->load() > 0.5f;
+    return s;
+}
+
+void ChopProcessor::rebuild (std::shared_ptr<SampleData> d, bool keepPads)
+{
+    const auto s = currentSettings();
+    lastSettings = s; haveSettings = true;
+    if (d == nullptr || d->audio == nullptr) return;
+    // Pad-Zuordnung: Standard (Pad i = Slice i) bleibt Standard, eigene Zuordnung bleibt erhalten
+    bool identity = true;
+    const int oldCount = (int) d->slices.size();
+    for (int i = 0; i < numPads; ++i)
+        if (d->padSlice[(size_t) i] != (i < oldCount ? i : -1)) identity = false;
+    Slicer::Edits ed { d->locked, d->removed };
+    auto r = Slicer::computeSlices (*d->audio, d->sampleRate, analysis, s, ed);
+    d->slices = std::move (r.active);
+    d->inactive = std::move (r.inactive);
+    for (int i = 0; i < numPads; ++i)
+    {
+        auto& ps = d->padSlice[(size_t) i];
+        if (! keepPads || identity) ps = i < (int) d->slices.size() ? i : -1;
+        else if (ps >= (int) d->slices.size()) ps = -1;
+    }
+    publish (d);
+}
+
+int ChopProcessor::snapZc (const SampleData& d, int pos) const
+{
+    return Slicer::snapToZeroCrossing (*d.audio, pos, (int) (d.sampleRate * 0.002));
+}
+
+void ChopProcessor::addMarker (int pos, bool zeroCross)
+{
+    auto cur = getData();
+    if (cur == nullptr || cur->audio == nullptr) return;
+    pos = jlimit (64, jmax (64, cur->length() - 64), zeroCross ? snapZc (*cur, pos) : pos);
+    if (! isTransientMode())
+    {
+        if ((int) cur->slices.size() >= Slicer::maxSlices) return;
+        auto m = cur->slices; m.push_back (pos);
+        setSlices (m, true);
+        return;
+    }
+    auto d = std::make_shared<SampleData> (*cur);
+    d->locked.push_back (pos);
+    rebuild (d, true);
+}
+
+void ChopProcessor::moveMarker (int from, int to, bool zeroCross)
+{
+    auto cur = getData();
+    if (cur == nullptr || cur->audio == nullptr || from <= 0) return;
+    to = jlimit (64, jmax (64, cur->length() - 64), zeroCross ? snapZc (*cur, to) : to);
+    if (! isTransientMode())
+    {
+        auto m = cur->slices;
+        for (auto& v : m) if (v == from) v = to;
+        setSlices (m, true);
+        return;
+    }
+    auto d = std::make_shared<SampleData> (*cur);
+    auto it = std::find (d->locked.begin(), d->locked.end(), from);
+    if (it != d->locked.end()) *it = to;
+    else
+    {
+        d->removed.push_back (from);   // der automatische Marker soll dort nicht wieder auftauchen
+        d->locked.push_back (to);
+    }
+    rebuild (d, true);
+}
+
+void ChopProcessor::deleteMarker (int pos)
+{
+    auto cur = getData();
+    if (cur == nullptr || pos <= 0) return;
+    if (! isTransientMode())
+    {
+        auto m = cur->slices;
+        m.erase (std::remove (m.begin(), m.end(), pos), m.end());
+        setSlices (m, true);
+        return;
+    }
+    auto d = std::make_shared<SampleData> (*cur);
+    auto it = std::find (d->locked.begin(), d->locked.end(), pos);
+    if (it != d->locked.end()) d->locked.erase (it);
+    else d->removed.push_back (pos);
+    rebuild (d, true);
+}
+
+void ChopProcessor::setMarkerLocked (int pos, bool lock)
+{
+    auto cur = getData();
+    if (cur == nullptr || pos <= 0 || ! isTransientMode()) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    d->locked.erase (std::remove (d->locked.begin(), d->locked.end(), pos), d->locked.end());
+    if (lock) d->locked.push_back (pos);
+    rebuild (d, true);
+}
+
+void ChopProcessor::unlockAllMarkers()
+{
+    auto cur = getData();
+    if (cur == nullptr) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    d->locked.clear();
+    rebuild (d, true);
+}
+
+void ChopProcessor::resetMarkers()
+{
+    auto cur = getData();
+    if (cur == nullptr) return;
+    auto d = std::make_shared<SampleData> (*cur);
+    d->locked.clear();
+    d->removed.clear();
+    rebuild (d, true);
 }
 
 void ChopProcessor::assignSliceToPad (int slice, int pad)
@@ -526,18 +643,8 @@ void ChopProcessor::assignSliceToPad (int slice, int pad)
 void ChopProcessor::reslice()
 {
     auto cur = getData();
-    Slicer::Settings s;
-    s.transientMode = pMode->load() < 0.5f;
-    s.sensitivity = pSens->load();
-    s.gridSlices = 4 << roundToInt (pSlices->load());
-    s.snap = pSnap->load() > 0.5f;
-    lastSettings = s; haveSettings = true;
-    if (cur == nullptr || cur->audio == nullptr) return;
-    auto d = std::make_shared<SampleData> (*cur);
-    d->slices = Slicer::computeSlices (*d->audio, d->sampleRate, analysis, s);
-    for (int i = 0; i < numPads; ++i)
-        d->padSlice[(size_t) i] = i < (int) d->slices.size() ? i : -1;
-    publish (d);
+    if (cur == nullptr || cur->audio == nullptr) { lastSettings = currentSettings(); haveSettings = true; return; }
+    rebuild (std::make_shared<SampleData> (*cur), false);
 }
 
 double ChopProcessor::getLoopBpm() const
@@ -553,11 +660,7 @@ void ChopProcessor::timerCallback()
     // Slicing-Einstellungen geaendert (auch per Automation)? Dann neu schneiden.
     if (haveSettings)
     {
-        Slicer::Settings s;
-        s.transientMode = pMode->load() < 0.5f;
-        s.sensitivity = pSens->load();
-        s.gridSlices = 4 << roundToInt (pSlices->load());
-        s.snap = pSnap->load() > 0.5f;
+        const auto s = currentSettings();
         const bool changed = s.transientMode != lastSettings.transientMode
             || (s.transientMode && std::abs (s.sensitivity - lastSettings.sensitivity) > 0.004f)
             || (! s.transientMode && (s.gridSlices != lastSettings.gridSlices || s.snap != lastSettings.snap));
@@ -1102,6 +1205,10 @@ void ChopProcessor::getStateInformation (MemoryBlock& destData)
         StringArray pm; for (int v : d->padSlice) pm.add (String (v));
         s.setProperty ("slices", sl.joinIntoString (","), nullptr);
         s.setProperty ("pads", pm.joinIntoString (","), nullptr);
+        StringArray lk; for (int v : d->locked) lk.add (String (v));
+        StringArray rm; for (int v : d->removed) rm.add (String (v));
+        s.setProperty ("locked", lk.joinIntoString (","), nullptr);
+        s.setProperty ("removed", rm.joinIntoString (","), nullptr);
         state.appendChild (s, nullptr);
     }
     ValueTree ui ("UI");
@@ -1153,10 +1260,33 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
         const File f (s.getProperty ("path").toString());
         if (f.existsAsFile() && loadFile (f))
         {
-            std::vector<int> starts;
-            for (auto& t : StringArray::fromTokens (s.getProperty ("slices").toString(), ",", ""))
-                if (t.isNotEmpty()) starts.push_back (t.getIntValue());
-            if (! starts.empty()) setSlices (starts, false);
+            auto ints = [&s] (const char* key)
+            {
+                std::vector<int> v;
+                for (auto& t : StringArray::fromTokens (s.getProperty (key).toString(), ",", ""))
+                    if (t.isNotEmpty()) v.push_back (t.getIntValue());
+                return v;
+            };
+            const auto starts = ints ("slices");
+            if (s.hasProperty ("locked") && isTransientMode())
+            {
+                // ab 1.3: aus Analyse und Handarbeit neu aufbauen (liefert auch die grauen Marker)
+                auto d0 = std::make_shared<SampleData> (*getData());
+                d0->locked = ints ("locked");
+                d0->removed = ints ("removed");
+                rebuild (d0, false);
+            }
+            else
+            {
+                if (s.hasProperty ("locked"))
+                {
+                    auto d0 = std::make_shared<SampleData> (*getData());
+                    d0->locked = ints ("locked");
+                    d0->removed = ints ("removed");
+                    publish (d0);
+                }
+                if (! starts.empty()) setSlices (starts, false);
+            }
             auto cur = getData();
             auto d = std::make_shared<SampleData> (*cur);
             auto pads = StringArray::fromTokens (s.getProperty ("pads").toString(), ",", "");

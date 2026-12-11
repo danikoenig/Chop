@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -52,6 +53,9 @@ struct SampleData
     double sampleRate = 44100.0;
     juce::String name, path;
     std::vector<int> slices;                                  // Startpunkte, aufsteigend, erster = 0
+    std::vector<int> inactive;                                // Marker ueber dem 16er-Limit (grau)
+    std::vector<int> locked, removed;                         // Handarbeit im Transient-Mode
+    bool isLocked (int pos) const { return std::find (locked.begin(), locked.end(), pos) != locked.end(); }
     std::array<int, ChopIds::numPads> padSlice {};            // Slice je Pad, -1 = leer
     int length() const { return audio ? audio->getNumSamples() : 0; }
     int sliceStart (int s) const { return slices[(size_t) s]; }
@@ -106,6 +110,15 @@ public:
     void setSlices (std::vector<int> starts, bool keepPadMap);   // manuelle Marker
     void assignSliceToPad (int slice, int pad);
     void reslice();                                               // nach Mode / Sensitivity / Slices / Snap
+
+    // Marker von Hand (Transient: gesetzte und verschobene Marker werden gesperrt; Grid: direkt)
+    bool isTransientMode() const { return pMode->load() < 0.5f; }
+    void addMarker (int pos, bool zeroCross);
+    void moveMarker (int from, int to, bool zeroCross);
+    void deleteMarker (int pos);
+    void setMarkerLocked (int pos, bool lock);
+    void unlockAllMarkers();
+    void resetMarkers();                                          // alles zurueck auf automatisch
     double getLoopBpm() const;
     double getHostBpm() const { return hostBpm.load(); }
     void setHostBpm (double b) { hostBpm.store (b); }
@@ -172,6 +185,9 @@ private:
     std::array<float, ChopIds::numPads * 6 + 9> undoVals {};
     std::atomic<bool> haveUndo { false };
     void publish (std::shared_ptr<SampleData> d);
+    Slicer::Settings currentSettings() const;
+    void rebuild (std::shared_ptr<SampleData> d, bool keepPads);  // Slices aus Analyse + Handarbeit
+    int snapZc (const SampleData& d, int pos) const;
     static juce::File cacheDir();
 
     struct Voice

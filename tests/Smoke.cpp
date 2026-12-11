@@ -223,12 +223,12 @@ int main()
                 for (int i = 0; i < 1500; ++i)
                     sh.setSample (0, h * 6000 + i, (rnd.nextFloat() * 2.0f - 1.0f) * std::exp (-i / 300.0f) * 0.8f);
             auto an = Slicer::analyse (sh, 48000.0);
-            Slicer::Settings s0; s0.transientMode = true; s0.sensitivity = 0.0f;
+            Slicer::Settings s0; s0.transientMode = true; s0.sensitivity = 0.015f;
             Slicer::Settings s1 = s0; s1.sensitivity = 0.25f;
             Slicer::Settings s2 = s0; s2.sensitivity = 1.0f;
-            auto a = Slicer::computeSlices (sh, 48000.0, an, s0);
-            auto b = Slicer::computeSlices (sh, 48000.0, an, s1);
-            auto c = Slicer::computeSlices (sh, 48000.0, an, s2);
+            auto a = Slicer::computeSlices (sh, 48000.0, an, s0).active;
+            auto b = Slicer::computeSlices (sh, 48000.0, an, s1).active;
+            auto c = Slicer::computeSlices (sh, 48000.0, an, s2).active;
             std::printf ("      Shaker: %d / %d / %d Slices\n", (int) a.size(), (int) b.size(), (int) c.size());
             check (a.size() < b.size() && b.size() < c.size(), "1.2.1: SENSITIVITY bei gleich lauten Schlaegen");
             bool quarter = true;
@@ -306,6 +306,101 @@ int main()
         g.deleteSnapshot ("Smoke Test");
         bool gone = true; for (auto& sn : *g.getSnapshots()) if (sn.name == "Smoke Test") gone = false;
         check (gone, "Snapshot loeschen");
+    }
+
+    // 1.3.0: Marker von Hand, Lock, 16er-Prioritaet, Zoom
+    {
+        ChopProcessor mq;
+        mq.setPlayConfigDetails (0, 2, 48000.0, 512);
+        mq.prepareToPlay (48000.0, 512);
+        auto setP = [&mq] (const char* id, float v) { auto* pp = mq.apvts.getParameter (id); pp->setValueNotifyingHost (pp->convertTo0to1 (v)); };
+        setP ("mode", 0.0f);
+        setP ("sens", 0.5f);
+        check (mq.loadFile (loop), "1.3: Laden");
+        auto d = mq.getData();
+        const int len = d->length();
+        // Marker mitten zwischen zwei Slices setzen (ohne Nulldurchgang) -> gesperrt
+        const int s0 = d->slices[2], s1 = d->sliceEnd (2);
+        const int at = s0 + (s1 - s0) / 2 + 13;
+        mq.addMarker (at, false);
+        d = mq.getData();
+        check (d->isLocked (at) && std::find (d->slices.begin(), d->slices.end(), at) != d->slices.end(), "1.3: Doppelklick setzt gesperrten Marker, exakt");
+        // Sensitivity ganz runter: nur noch 0 und der gesperrte Marker
+        setP ("sens", 0.0f); mq.reslice();
+        d = mq.getData();
+        std::printf ("      SENS 0: %d Slices\n", (int) d->slices.size());
+        check (d->slices.size() == 2 && d->slices[1] == at, "1.3: SENSITIVITY 0 laesst nur gesperrte Marker");
+        setP ("sens", 1.0f); mq.reslice();
+        d = mq.getData();
+        check ((int) d->slices.size() == 16 && d->isLocked (at)
+               && std::find (d->slices.begin(), d->slices.end(), at) != d->slices.end(), "1.3: gesperrter Marker bleibt bei voller SENSITIVITY aktiv");
+        std::printf ("      SENS 1: %d aktiv, %d grau\n", (int) d->slices.size(), (int) d->inactive.size());
+        check (! d->inactive.empty(), "1.3: Marker ueber 16 werden grau gezeigt");
+        // automatischen Marker verschieben -> gesperrt, alter Platz bleibt frei
+        int autoM = -1;
+        for (size_t i = 1; i < d->slices.size(); ++i) if (! d->isLocked (d->slices[i])) { autoM = d->slices[i]; break; }
+        mq.moveMarker (autoM, autoM + 300, false);
+        d = mq.getData();
+        check (d->isLocked (autoM + 300) && std::find (d->slices.begin(), d->slices.end(), autoM) == d->slices.end(), "1.3: verschobener Marker wird gesperrt");
+        // automatischen Marker loeschen -> kommt nicht wieder
+        int del = -1;
+        for (size_t i = 1; i < d->slices.size(); ++i) if (! d->isLocked (d->slices[i])) { del = d->slices[i]; break; }
+        mq.deleteMarker (del);
+        setP ("sens", 0.9f); mq.reslice(); setP ("sens", 1.0f); mq.reslice();
+        d = mq.getData();
+        bool back = false;
+        for (int v : d->slices) if (std::abs (v - del) < 1000) back = true;
+        check (! back, "1.3: geloeschter Marker kommt nicht wieder");
+        // 17 gesperrte Marker: 16 aktiv (inkl. Anfang), Rest grau
+        for (int k = 1; k <= 20; ++k) mq.addMarker (k * (len / 21) + 7, false);
+        d = mq.getData();
+        check ((int) d->slices.size() == 16 && ! d->inactive.empty(), "1.3: hoechstens 16 aktiv, auch mit vielen gesperrten");
+        // Zustand speichern und laden
+        MemoryBlock st; mq.getStateInformation (st);
+        ChopProcessor q2; q2.prepareToPlay (48000.0, 512); q2.setStateInformation (st.getData(), (int) st.getSize());
+        auto d2 = q2.getData();
+        check (d2 != nullptr && d2->locked == d->locked && d2->slices == d->slices && d2->removed == d->removed, "1.3: Marker und Locks im Projekt gespeichert");
+        mq.resetMarkers();
+        d = mq.getData();
+        check (d->locked.empty() && d->removed.empty(), "1.3: Reset markers");
+        // Grid: weiterhin direkte Bearbeitung, keine Locks
+        setP ("mode", 1.0f); mq.reslice();
+        mq.addMarker (len / 3, true);
+        d = mq.getData();
+        check (d->locked.empty() && (int) d->slices.size() == 16, "1.3: Grid ohne Locks, 16 bleibt Grenze");
+
+        // Editor gezoomt rendern
+        setP ("mode", 0.0f); setP ("sens", 0.6f); mq.reslice();
+        mq.addMarker (d->length() / 5, true);
+        std::unique_ptr<AudioProcessorEditor> ed (mq.createEditor());
+        ed->setSize (ChopEditor::W, ChopEditor::H);
+        if (auto* ce = dynamic_cast<ChopEditor*> (ed.get())) ce->refreshAll();
+        WaveView* wv = nullptr;
+        std::function<void (Component*)> find = [&] (Component* c)
+        {
+            if (auto* w = dynamic_cast<WaveView*> (c)) wv = w;
+            for (auto* ch : c->getChildren()) find (ch);
+        };
+        find (ed.get());
+        check (wv != nullptr, "1.3: Display gefunden");
+        auto shot = [&] (const char* name)
+        {
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds());
+            File f (String ("/home/claude/chop-shots/") + name);
+            f.getParentDirectory().createDirectory(); f.deleteFile();
+            FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
+        };
+        shot ("zoom0.png");
+        if (wv != nullptr)
+        {
+            MouseWheelDetails w {}; w.deltaY = 0.5f;
+            auto ev = MouseEvent (Desktop::getInstance().getMainMouseSource(), { (float) wv->getWidth() * 0.2f, 50.0f },
+                                  ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, wv, wv, Time(), {}, Time(), 1, false);
+            wv->mouseWheelMove (ev, w);
+            shot ("zoom1.png");
+            for (int k = 0; k < 4; ++k) wv->mouseWheelMove (ev, w);
+            shot ("zoom2.png");
+        }
     }
 
     // Oberflaeche in allen Themes rendern

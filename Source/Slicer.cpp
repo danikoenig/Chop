@@ -89,25 +89,40 @@ Analysis analyse (const juce::AudioBuffer<float>& audio, double sampleRate)
     return an;
 }
 
-std::vector<int> computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
-                                const Analysis& an, const Settings& s)
+Result computeSlices (const juce::AudioBuffer<float>& audio, double sampleRate,
+                     const Analysis& an, const Settings& s, const Edits& edits)
 {
     const int n = audio.getNumSamples();
-    std::vector<int> out;
-    if (n <= 0) return out;
+    Result res;
+    auto& out = res.active;
+    if (n <= 0) return res;
     const int zcDist = (int) (sampleRate * 0.002);
     const int minGap = (int) (sampleRate * 0.04);
 
     if (s.transientMode)
     {
         out.push_back (0);
-        if (! an.peaks.empty())
+
+        // 1. gesperrte Marker: immer aktiv (bis zum Limit, der Rest grau)
+        std::vector<int> locked;
+        for (int p : edits.locked) if (p >= 64 && p < n - 64) locked.push_back (p);
+        std::sort (locked.begin(), locked.end());
+        locked.erase (std::unique (locked.begin(), locked.end(), [] (int a, int b) { return b - a < 64; }), locked.end());
+        for (int p : locked)
         {
-            const float sens = juce::jlimit (0.0f, 1.0f, s.sensitivity);
+            if ((int) out.size() < maxSlices) out.push_back (p);
+            else res.inactive.push_back (p);
+        }
+
+        // 2. automatische Marker nach Staerke
+        const float sens = juce::jlimit (0.0f, 1.0f, s.sensitivity);
+        if (! an.peaks.empty() && sens >= 0.01f)   // ganz links: nur gesperrte Marker
+        {
             const float maxS = an.peakStrength.front();
             const float thr = maxS * 0.6f * std::pow (0.02f / 0.6f, sens);
-            // Untere Haelfte begrenzt auch die Anzahl: 0 = 4 Slices, ab 0.5 = 16.
+            // Untere Haelfte begrenzt auch die Anzahl: wenig = 4 Slices, ab 0.5 = 16.
             // Sonst gibt ein Loop mit gleich lauten Schlaegen (Shaker, Hats) immer 16.
+            // Gesperrte Marker zaehlen mit.
             const int cap = juce::jlimit (2, maxSlices, (int) std::lround (4.0f + 24.0f * sens));
             // Kandidaten ueber der Schwelle, gleich starke nach Taktposition ordnen (Eins, Halbe, Viertel ...)
             struct C { int pos; float score; };
@@ -129,12 +144,20 @@ std::vector<int> computeSlices (const juce::AudioBuffer<float>& audio, double sa
             }
             std::stable_sort (cand.begin(), cand.end(), [] (const C& a, const C& b)
             { return a.score > b.score; });
+            auto near = [&] (const std::vector<int>& v, int p)
+            {
+                for (int q : v) if (std::abs (q - p) < minGap) return true;
+                return false;
+            };
             for (auto& c : cand)
             {
-                if ((int) out.size() >= cap) break;
-                bool ok = true;
-                for (int q : out) if (std::abs (q - c.pos) < minGap) { ok = false; break; }
-                if (ok) out.push_back (c.pos);
+                if (near (edits.removed, c.pos) || near (out, c.pos) || near (res.inactive, c.pos)) continue;
+                if ((int) out.size() < cap)
+                    out.push_back (snapToZeroCrossing (audio, c.pos, zcDist));
+                else if (cap == maxSlices && (int) res.inactive.size() < 48)
+                    res.inactive.push_back (snapToZeroCrossing (audio, c.pos, zcDist));   // nur am 16er-Limit grau zeigen
+                else if (cap < maxSlices)
+                    break;
             }
         }
     }
@@ -156,14 +179,14 @@ std::vector<int> computeSlices (const juce::AudioBuffer<float>& audio, double sa
                 }
                 if (best >= 0) p = best;
             }
-            out.push_back (p);
+            out.push_back (snapToZeroCrossing (audio, p, zcDist));
         }
     }
 
-    for (auto& p : out) p = snapToZeroCrossing (audio, p, zcDist);
     out[0] = 0;
     std::sort (out.begin(), out.end());
-    out.erase (std::unique (out.begin(), out.end(), [&] (int a, int b) { return b - a < 64; }), out.end());
-    return out;
+    out.erase (std::unique (out.begin(), out.end(), [] (int a, int b) { return b - a < 64; }), out.end());
+    std::sort (res.inactive.begin(), res.inactive.end());
+    return res;
 }
 }

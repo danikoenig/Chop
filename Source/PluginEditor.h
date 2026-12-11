@@ -52,7 +52,7 @@ private:
     std::unique_ptr<juce::ParameterAttachment> att;
 };
 
-// Wellenform mit Markern
+// Wellenform mit Markern, zoombar (Mausrad), Marker sperrbar (wie ReCycle)
 class WaveView : public juce::Component
 {
 public:
@@ -63,20 +63,36 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scale) override;
     void refresh();
+    void zoomAll();
 private:
+    struct Mk { int pos; bool active, locked; };
+    double xToPos (float x) const;
     int xToSample (float x) const;
-    float sampleToX (int s) const;
-    int markerAt (float x) const;
+    float sampleToX (double s) const;
+    int markerAt (float x) const;             // Index in mk, -1 = keiner (Marker 0 ist fix)
     int sliceAt (int sample) const;
-    const std::vector<int>& marks() const;
+    void rebuildMarks();
+    void zoomAround (float x, double factor);
+    void scrollBy (double samples);
+    void clampView();
+    juce::Rectangle<float> overviewBar() const;
+    bool zoomed() const;
+    void showMarkerMenu (int index);
+    void showViewMenu (float x);
     ChopEditor& ed;
     std::shared_ptr<const SampleData> data;
+    std::vector<Mk> mk;
     std::vector<float> peaks;   // min/max je Pixelspalte
     int peaksW = 0, version = -1;
-    int dragMarker = -1, pressSlice = -1;
-    bool draggingSlice = false;
-    std::vector<int> editMarks;
+    double peaksStart = -1.0, peaksLen = -1.0;
+    double viewStart = 0.0, viewLen = 0.0;   // sichtbarer Ausschnitt in Samples
+    int dragMarker = -1, pressSlice = -1, dragOrigPos = 0;
+    bool draggingSlice = false, draggingOverview = false, freeDrag = false;
+    double overviewGrab = 0.0;
+    const void* audioId = nullptr;
 };
 
 class PadView : public juce::Component, public juce::DragAndDropTarget
