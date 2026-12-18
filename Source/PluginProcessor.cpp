@@ -96,6 +96,8 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
                                         AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     // 1.5.0: Slice spielt nur so lange wie die MIDI-Note (wie ReCycle / REX)
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "gate", 3 }, "Gate (Note Length)", true));
+    // 1.4.0: BOUNCE - am Slice-Ende rueckwaerts weiterlaufen, solange die Note gehalten wird (wie der Alternating Loop des S950)
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "bounce", 4 }, "Bounce (Alternating Loop)", false));
     return l;
 }
 
@@ -115,7 +117,7 @@ ChopProcessor::ChopProcessor()
     pTrOn = P ("tr_on"); pTrAtt = P ("tr_att"); pTrSus = P ("tr_sus");
     pDlTime = P ("dl_time"); pDlFb = P ("dl_fb"); pDlTone = P ("dl_tone"); pDlRet = P ("dl_ret"); pDlPp = P ("dl_pp");
     pRmSize = P ("rm_size"); pRmDecay = P ("rm_decay"); pRmTone = P ("rm_tone"); pRmRet = P ("rm_ret");
-    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pGate = P ("gate"); pOut = P ("out");
+    pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pGate = P ("gate"); pBounce = P ("bounce"); pOut = P ("out");
     pMode = P ("mode"); pSens = P ("sens"); pBars = P ("bars"); pSlices = P ("slices"); pSnap = P ("snap");
 
     static const char* const cw[7] = { "color", "dly", "rm", "gain", "vol", "grp", "pitch" };
@@ -745,6 +747,7 @@ ChopProcessor::Voice* ChopProcessor::startVoice (int chan, int slice, float velo
     v.chan = chan; v.slice = slice;
     v.start = d.sliceStart (slice); v.end = d.sliceEnd (slice);
     v.pos = (double) v.start;
+    v.dir = 1;
     v.step = d.sampleRate / sr;
     v.gain = velocity;
     v.fade = 1.0f; v.fadeStep = 0.0f;
@@ -764,6 +767,7 @@ void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
     const float susTau = 0.4f * std::pow (0.03f / 0.4f, std::abs (sus));
     const float fadeInLen = (float) (sr * 0.001), fadeOutLen = (float) (d.sampleRate * 0.003);
     const float invSr = (float) (1.0 / sr);
+    const bool bounceOn = pBounce->load() > 0.5f && pGate->load() > 0.5f;
 
     for (auto& v : voices)
     {
@@ -774,14 +778,23 @@ void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
         v.step = d.sampleRate / sr * std::exp2 ((double) cp[(size_t) v.chan].pitch->load() / 12.0);
         for (int i = 0; i < n; ++i)
         {
-            const int ip = (int) v.pos;
-            if (ip + 1 >= v.end || ip + 1 >= a.getNumSamples()) { v.active = false; break; }
+            int ip = (int) v.pos;
+            if (bounceOn && v.note >= 0 && ! v.stopping && ! v.preview)
+            {
+                // Am Ende rueckwaerts, am Anfang wieder vorwaerts, solange die Note gehalten wird
+                const double hi = (double) jmin (v.end, a.getNumSamples()) - 2.0, lo = (double) v.start;
+                if (v.dir > 0 && v.pos >= hi) { v.pos = jmax (lo, 2.0 * hi - v.pos); v.dir = -1; }
+                else if (v.dir < 0 && v.pos <= lo) { v.pos = jmin (hi, 2.0 * lo - v.pos); v.dir = 1; }
+                ip = (int) v.pos;
+            }
+            if (ip < 0 || ip + 1 >= v.end || ip + 1 >= a.getNumSamples()) { v.active = false; break; }
             const float fr = (float) (v.pos - ip);
             float l = srcL[ip] + fr * (srcL[ip + 1] - srcL[ip]);
             float r = srcR[ip] + fr * (srcR[ip + 1] - srcR[ip]);
 
             // Fades an Anfang und Ende der Slice
             float g = v.gain * jmin (1.0f, (float) v.age / fadeInLen) * jmin (1.0f, (float) (v.end - v.pos) / fadeOutLen);
+            if (bounceOn) g *= jmin (1.0f, (float) (v.pos - v.start) / fadeOutLen);   // weicher Wendepunkt am Anfang
             // Transient Designer: Attack und Sustain als Huellkurve ab dem Anschlag
             const float t = (float) v.age * invSr;
             if (att > 0.0f) g *= 1.0f + att * std::exp (-t / 0.012f);
@@ -799,7 +812,7 @@ void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
             }
             L[i] += l * g;
             R[i] += r * g;
-            v.pos += v.step;
+            v.pos += v.step * (double) v.dir;
             ++v.age;
         }
         idle[(size_t) v.chan] = 0;

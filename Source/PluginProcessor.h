@@ -198,6 +198,7 @@ private:
         int note = -1;   // ausloesende MIDI-Note (fuer GATE), -1 = Oberflaeche
         int chan = 0, slice = 0, start = 0, end = 0;
         double pos = 0.0, step = 1.0;
+        int dir = 1;          // 1 = vorwaerts, -1 = rueckwaerts (BOUNCE)
         float gain = 1.0f, fade = 1.0f, fadeStep = 0.0f;
         int age = 0;
     };
@@ -250,7 +251,7 @@ private:
                         std::atomic<float>* gain; std::atomic<float>* vol; std::atomic<float>* grp; std::atomic<float>* pitch; };
     std::array<ChanParams, ChopIds::numPads> cp {};
     std::atomic<float> *pTrOn, *pTrAtt, *pTrSus, *pDlTime, *pDlFb, *pDlTone, *pDlRet, *pDlPp,
-                       *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pClMix, *pOut, *pVel, *pGate,
+                       *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pClMix, *pOut, *pVel, *pGate, *pBounce,
                        *pMode, *pSens, *pBars, *pSlices, *pSnap;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopProcessor)

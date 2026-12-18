@@ -208,6 +208,32 @@ int main()
     check (qd && qd->padSlice[0] == 5, "Zustand: Pad-Zuordnung");
     check (std::abs (q.apvts.getRawParameterValue ("c1_dly")->load() - 0.6f) < 0.01f, "Zustand: Parameter");
 
+    // 1.4.0: BOUNCE (Alternating Loop)
+    {
+        auto lenHeld = [&] (bool bounce)
+        {
+            ChopProcessor q;
+            q.prepareToPlay (48000.0, 512);
+            q.loadFile (loop);
+            q.apvts.getParameter ("bounce")->setValueNotifyingHost (bounce ? 1.0f : 0.0f);
+            juce::AudioBuffer<float> b (2, 512);
+            int last = 0;
+            for (int blk = 0; blk < 300; ++blk)
+            {
+                juce::MidiBuffer m;
+                if (blk == 0) m.addEvent (juce::MidiMessage::noteOn (1, 36, 1.0f), 0);
+                if (blk == 250) m.addEvent (juce::MidiMessage::noteOff (1, 36), 0);
+                q.processBlock (b, m);
+                for (int i = 0; i < 512; ++i)
+                    if (std::abs (b.getSample (0, i)) > 0.002f) last = blk * 512 + i;
+            }
+            return last;
+        };
+        const int a = lenHeld (false), b = lenHeld (true);
+        std::printf ("      Gehaltene Note ohne / mit BOUNCE: %d / %d\n", a, b);
+        check (b > a * 2 && b < 251 * 512 + 600, "BOUNCE: laeuft rueckwaerts weiter und stoppt beim Loslassen");
+    }
+
     // 1.3.0: PITCH pro Kanal
     {
         ChopProcessor r;

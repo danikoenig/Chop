@@ -1,6 +1,11 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.5.0
+### New in v1.6.0
+- **PITCH** per channel, so every slice can be tuned on its own: +-12 semitones, very fine around the middle (hundredths of a semitone). Varispeed like an old hardware sampler: higher is shorter, lower is longer. Works live and on MIDI, is part of RESET, LINK and your own snapshots
+- **BOUNCE** (under GATE): like the alternating loop of the Akai S950. When a slice is shorter than the held MIDI note, it keeps playing backwards from its end, then forwards again, until you let go
+- The mixer got a PITCH row, the faders are a bit shorter
+
+### v1.5.0
 - **GATE** (next to VEL, on by default): a slice plays only as long as its MIDI note, like REX files. Take the DRAG MIDI clip, keep the groove and move notes to other pads for variations without slices overlapping. Off: every slice plays to its end as before
 
 ### v1.4.0
