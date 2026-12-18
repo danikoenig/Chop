@@ -22,6 +22,12 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (pid ("snap"), "Snap to Transient", true));
 
     // Mixer
+    // Pitch: +-12 Halbtoene, in der Mitte besonders fein (quadratisch), Drehung ueber den ganzen Weg
+    NormalisableRange<float> pitchRange (-12.0f, 12.0f,
+        [] (float, float, float p) { const float x = p * 2.0f - 1.0f; return 12.0f * x * std::abs (x); },
+        [] (float, float, float v) { const float x = std::sqrt (std::abs (v) / 12.0f); return ((v < 0.0f ? -x : x) + 1.0f) * 0.5f; },
+        [] (float, float, float v) { return jlimit (-12.0f, 12.0f, std::round (v * 100.0f) / 100.0f); });
+    auto stStr = [] (float v, int) { return (v > 0.004f ? "+" : "") + String (v, 2) + " st"; };
     NormalisableRange<float> volRange (-60.0f, 6.0f);
     volRange.setSkewForCentre (-12.0f);
     for (int i = 0; i < numPads; ++i)
@@ -37,6 +43,8 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
                                                       AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
         l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "vol")), n + "Fader", volRange, 0.0f,
                                                       AudioParameterFloatAttributes().withStringFromValueFunction (dbStr)));
+        l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "pitch")), n + "Pitch", pitchRange, 0.0f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction (stStr)));
         l.add (std::make_unique<AudioParameterChoice> (pid (ch (i, "grp")), n + "Mute Group", StringArray { "Off", "1", "2", "3", "4" }, 0));
     }
 
@@ -101,7 +109,8 @@ ChopProcessor::ChopProcessor()
     for (int i = 0; i < numPads; ++i)
         cp[(size_t) i] = { apvts.getRawParameterValue (ch (i, "color")), apvts.getRawParameterValue (ch (i, "dly")),
                            apvts.getRawParameterValue (ch (i, "rm")), apvts.getRawParameterValue (ch (i, "gain")),
-                           apvts.getRawParameterValue (ch (i, "vol")), apvts.getRawParameterValue (ch (i, "grp")) };
+                           apvts.getRawParameterValue (ch (i, "vol")), apvts.getRawParameterValue (ch (i, "grp")),
+                           apvts.getRawParameterValue (ch (i, "pitch")) };
     auto P = [this] (const char* id) { return apvts.getRawParameterValue (id); };
     pTrOn = P ("tr_on"); pTrAtt = P ("tr_att"); pTrSus = P ("tr_sus");
     pDlTime = P ("dl_time"); pDlFb = P ("dl_fb"); pDlTone = P ("dl_tone"); pDlRet = P ("dl_ret"); pDlPp = P ("dl_pp");
@@ -109,10 +118,10 @@ ChopProcessor::ChopProcessor()
     pClOn = P ("cl_on"); pClHard = P ("cl_hard"); pClDrive = P ("cl_drive"); pClMix = P ("cl_mix"); pVel = P ("vel"); pGate = P ("gate"); pOut = P ("out");
     pMode = P ("mode"); pSens = P ("sens"); pBars = P ("bars"); pSlices = P ("slices"); pSnap = P ("snap");
 
-    static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+    static const char* const cw[7] = { "color", "dly", "rm", "gain", "vol", "grp", "pitch" };
     static const char* const fw[9] = { "dl_time", "dl_fb", "dl_tone", "dl_ret", "dl_pp", "rm_size", "rm_decay", "rm_tone", "rm_ret" };
     for (int i = 0; i < numPads; ++i)
-        for (int k = 0; k < 6; ++k)
+        for (int k = 0; k < 7; ++k)
         {
             chParam[(size_t) i][(size_t) k] = apvts.getParameter (ch (i, cw[k]));
             apvts.addParameterListener (ch (i, cw[k]), this);
@@ -136,7 +145,7 @@ ChopProcessor::~ChopProcessor()
     for (auto* prm : getParameters()) prm->removeListener (&gestures);
     apvts.removeParameterListener ("link", this);
     apvts.removeParameterListener ("gr_depth", this);
-    static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+    static const char* const cw[7] = { "color", "dly", "rm", "gain", "vol", "grp", "pitch" };
     for (int i = 0; i < numPads; ++i)
         for (auto* w : cw) apvts.removeParameterListener (ch (i, w), this);
 }
@@ -153,7 +162,7 @@ void ChopProcessor::parameterChanged (const String& id, float value)
     {
         if (value > 0.5f && inGesture (linkParam))   // Bank B uebernimmt Bank A (nur beim Einschalten von Hand)
             for (int i = 0; i < 8; ++i)
-                for (int k = 0; k < 6; ++k)
+                for (int k = 0; k < 7; ++k)
                     chParam[(size_t) i + 8][(size_t) k]->setValueNotifyingHost (chParam[(size_t) i][(size_t) k]->getValue());
         return;
     }
@@ -178,8 +187,8 @@ void ChopProcessor::parameterChanged (const String& id, float value)
     snapEdited.store (true);
     if (linkParam->getValue() < 0.5f) return;
     int k = 0;
-    while (k < 6 && chParam[(size_t) c][(size_t) k]->getParameterID() != id) ++k;
-    if (k == 6) return;
+    while (k < 7 && chParam[(size_t) c][(size_t) k]->getParameterID() != id) ++k;
+    if (k == 7) return;
     // LINK koppelt nur Bewegungen von Hand (Oberflaeche, Controller), keine Automation
     if (! inGesture (chParam[(size_t) c][(size_t) k])) return;
     const int partner = c < 8 ? c + 8 : c - 8;
@@ -222,7 +231,7 @@ void ChopProcessor::applySnapshot (const ChopSnapshot& s, int index, const Sampl
         else
         {
             const auto& v = s.ch[(size_t) p];
-            for (int k : { 0, 1, 2, 3, 5 }) setReal (chParam[(size_t) p][(size_t) k], v[(size_t) k]);
+            for (int k : { 0, 1, 2, 3, 5, 6 }) setReal (chParam[(size_t) p][(size_t) k], v[(size_t) k]);
             target = v[4];
         }
         curTarget[(size_t) p] = target;
@@ -299,16 +308,16 @@ void ChopProcessor::reloadSnapshots()
         if (xml == nullptr || ! xml->hasTagName ("CHOPSNAPSHOT")) continue;
         ChopSnapshot s;
         s.name = xml->getStringAttribute ("name", f.getFileNameWithoutExtension());
-        static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+        static const char* const cw[7] = { "color", "dly", "rm", "gain", "vol", "grp", "pitch" };
         static const char* const fw[9] = { "dl_time", "dl_fb", "dl_tone", "dl_ret", "dl_pp", "rm_size", "rm_decay", "rm_tone", "rm_ret" };
         for (int p = 0; p < numPads; ++p)
-            for (int k = 0; k < 6; ++k) s.ch[(size_t) p][(size_t) k] = chParam[(size_t) p][(size_t) k]->getDefaultValue() >= 0.0f
+            for (int k = 0; k < 7; ++k) s.ch[(size_t) p][(size_t) k] = chParam[(size_t) p][(size_t) k]->getDefaultValue() >= 0.0f
                                          ? chParam[(size_t) p][(size_t) k]->convertFrom0to1 (chParam[(size_t) p][(size_t) k]->getDefaultValue()) : 0.0f;
         for (auto* e : xml->getChildWithTagNameIterator ("CH"))
         {
             const int p = e->getIntAttribute ("i", -1);
             if (! isPositiveAndBelow (p, numPads)) continue;
-            for (int k = 0; k < 6; ++k)
+            for (int k = 0; k < 7; ++k)
                 if (e->hasAttribute (cw[k])) s.ch[(size_t) p][(size_t) k] = (float) e->getDoubleAttribute (cw[k]);
         }
         for (int k = 0; k < 9; ++k) s.fx[(size_t) k] = fxParam[(size_t) k]->convertFrom0to1 (fxParam[(size_t) k]->getDefaultValue());
@@ -337,13 +346,13 @@ bool ChopProcessor::saveSnapshot (const String& rawName)
     XmlElement x ("CHOPSNAPSHOT");
     x.setAttribute ("name", name);
     x.setAttribute ("version", JucePlugin_VersionString);
-    static const char* const cw[6] = { "color", "dly", "rm", "gain", "vol", "grp" };
+    static const char* const cw[7] = { "color", "dly", "rm", "gain", "vol", "grp", "pitch" };
     static const char* const fw[9] = { "dl_time", "dl_fb", "dl_tone", "dl_ret", "dl_pp", "rm_size", "rm_decay", "rm_tone", "rm_ret" };
     for (int p = 0; p < numPads; ++p)
     {
         auto* e = x.createNewChildElement ("CH");
         e->setAttribute ("i", p);
-        for (int k = 0; k < 6; ++k) e->setAttribute (cw[k], (double) getReal (chParam[(size_t) p][(size_t) k]));
+        for (int k = 0; k < 7; ++k) e->setAttribute (cw[k], (double) getReal (chParam[(size_t) p][(size_t) k]));
     }
     auto* fx = x.createNewChildElement ("FX");
     for (int k = 0; k < 9; ++k) fx->setAttribute (fw[k], (double) getReal (fxParam[(size_t) k]));
@@ -761,6 +770,8 @@ void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
         if (! v.active) continue;
         float* L = chanBuf.getWritePointer (v.chan * 2) + offset;
         float* R = chanBuf.getWritePointer (v.chan * 2 + 1) + offset;
+        // Pitch des Kanals (Varispeed, wie beim alten Hardware-Sampler): live aus dem Regler
+        v.step = d.sampleRate / sr * std::exp2 ((double) cp[(size_t) v.chan].pitch->load() / 12.0);
         for (int i = 0; i < n; ++i)
         {
             const int ip = (int) v.pos;

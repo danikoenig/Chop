@@ -69,7 +69,7 @@ struct ChopSnapshot
     juce::String name;
     bool groove = false;
     std::array<float, 4> pattern {};                                   // dB auf 1, e, &, a
-    std::array<std::array<float, 6>, ChopIds::numPads> ch {};          // color, dly, rm, gain, vol, grp (echte Werte)
+    std::array<std::array<float, 7>, ChopIds::numPads> ch {};          // color, dly, rm, gain, vol, grp, pitch (echte Werte)
     std::array<float, 9> fx {};                                        // dl_time, dl_fb, dl_tone, dl_ret, dl_pp, rm_size, rm_decay, rm_tone, rm_ret
 };
 
@@ -176,7 +176,7 @@ private:
         void parameterGestureChanged (int i, bool s) override { on[(size_t) i].store (s); }
     } gestures;
     bool inGesture (juce::RangedAudioParameter* p) const { return gestures.on[(size_t) p->getParameterIndex()].load(); }
-    std::array<std::array<juce::RangedAudioParameter*, 6>, ChopIds::numPads> chParam {};
+    std::array<std::array<juce::RangedAudioParameter*, 7>, ChopIds::numPads> chParam {};
     std::array<juce::RangedAudioParameter*, 9> fxParam {};
     juce::RangedAudioParameter *linkParam = nullptr, *depthParam = nullptr;
     mutable juce::SpinLock snapsLock;
@@ -184,7 +184,7 @@ private:
     std::vector<std::shared_ptr<const SnapList>> snapsKeep;   // nie auf dem Audio-Thread freigeben
     std::array<float, ChopIds::numPads> curTarget {};
     std::atomic<float> appliedDepth { 1.0f };
-    std::array<float, ChopIds::numPads * 6 + 9> undoVals {};
+    std::array<float, ChopIds::numPads * 7 + 9> undoVals {};
     std::atomic<bool> haveUndo { false };
     void publish (std::shared_ptr<SampleData> d);
     Slicer::Settings currentSettings() const;
@@ -247,7 +247,7 @@ private:
     juce::AudioFormatManager formats;
 
     struct ChanParams { std::atomic<float>* color; std::atomic<float>* dly; std::atomic<float>* rm;
-                        std::atomic<float>* gain; std::atomic<float>* vol; std::atomic<float>* grp; };
+                        std::atomic<float>* gain; std::atomic<float>* vol; std::atomic<float>* grp; std::atomic<float>* pitch; };
     std::array<ChanParams, ChopIds::numPads> cp {};
     std::atomic<float> *pTrOn, *pTrAtt, *pTrSus, *pDlTime, *pDlFb, *pDlTone, *pDlRet, *pDlPp,
                        *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pClMix, *pOut, *pVel, *pGate,

@@ -208,6 +208,58 @@ int main()
     check (qd && qd->padSlice[0] == 5, "Zustand: Pad-Zuordnung");
     check (std::abs (q.apvts.getRawParameterValue ("c1_dly")->load() - 0.6f) < 0.01f, "Zustand: Parameter");
 
+    // 1.3.0: PITCH pro Kanal
+    {
+        ChopProcessor r;
+        r.prepareToPlay (48000.0, 512);
+        r.loadFile (loop);
+        auto* pp = r.apvts.getParameter ("c1_pitch");
+        check (pp != nullptr, "PITCH: Parameter da");
+        pp->setValueNotifyingHost (0.5f);
+        check (std::abs (r.apvts.getRawParameterValue ("c1_pitch")->load()) < 0.001f, "PITCH: Mitte = 0 st");
+        pp->setValueNotifyingHost (0.55f);
+        const float fine = r.apvts.getRawParameterValue ("c1_pitch")->load();
+        check (std::abs (fine - 0.12f) < 0.02f, "PITCH: in der Mitte fein (0.12 st)");
+        pp->setValueNotifyingHost (1.0f);
+        check (std::abs (r.apvts.getRawParameterValue ("c1_pitch")->load() - 12.0f) < 0.01f, "PITCH: Anschlag +12 st");
+        // Laenge: +12 st spielt die Slice in halber Zeit, -12 st in doppelter Zeit
+        auto lenFor = [&] (float norm)
+        {
+            ChopProcessor q;
+            q.prepareToPlay (48000.0, 512);
+            q.loadFile (loop);
+            q.apvts.getParameter ("c1_pitch")->setValueNotifyingHost (norm);
+            juce::AudioBuffer<float> b (2, 512);
+            int last = 0;
+            for (int blk = 0; blk < 200; ++blk)
+            {
+                juce::MidiBuffer m;
+                if (blk == 0) m.addEvent (juce::MidiMessage::noteOn (1, 36, 1.0f), 0);
+                q.processBlock (b, m);
+                for (int i = 0; i < 512; ++i)
+                    if (std::abs (b.getSample (0, i)) > 0.002f) last = blk * 512 + i;
+            }
+            return last;
+        };
+        const int l0 = lenFor (0.5f), lUp = lenFor (1.0f), lDn = lenFor (0.0f);
+        std::printf ("      Laenge 0 / +12 / -12 st: %d / %d / %d\n", l0, lUp, lDn);
+        check (lUp < l0 * 0.65 && lDn > l0 * 1.4, "PITCH: Varispeed (Laenge aendert sich)");
+        // Snapshot nimmt Pitch mit
+        pp->setValueNotifyingHost (0.7f);
+        const float want = r.apvts.getRawParameterValue ("c1_pitch")->load();
+        r.saveSnapshot ("PitchTest");
+        pp->setValueNotifyingHost (0.5f);
+        auto snaps = r.getSnapshots();
+        int idx = -1; for (int i = 0; i < (int) snaps->size(); ++i) if ((*snaps)[(size_t) i].name == "PitchTest") idx = i;
+        check (idx >= 0, "PITCH: Snapshot gespeichert");
+        if (idx >= 0)
+        {
+            r.recallSnapshot (idx);
+            check (std::abs (r.apvts.getRawParameterValue ("c1_pitch")->load() - want) < 0.02f, "PITCH: Snapshot stellt Pitch her");
+            r.deleteSnapshot ("PitchTest");
+        }
+    }
+
     // 1.2.1: Eject, Init, BARS-Erkennung
     {
         ChopProcessor r;

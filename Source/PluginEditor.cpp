@@ -733,6 +733,7 @@ ChannelStrip::ChannelStrip (ChopEditor& e) : ed (e)
     dly   = std::make_unique<ParamKnob> (e, "", false, true);
     rm    = std::make_unique<ParamKnob> (e, "", false, true);
     gain  = std::make_unique<ParamKnob> (e, "", false, true);
+    pitch = std::make_unique<ParamKnob> (e, "", false, true);
     vol   = std::make_unique<ParamKnob> (e, "", false, false, true);
     grp.addItemList ({ "GRP OFF", "GRP 1", "GRP 2", "GRP 3", "GRP 4" }, 1);
 }
@@ -744,6 +745,7 @@ void ChannelStrip::bind (int c)
     dly->bind (ed.P (ch (c, "dly")));
     rm->bind (ed.P (ch (c, "rm")));
     gain->bind (ed.P (ch (c, "gain")));
+    pitch->bind (ed.P (ch (c, "pitch")));
     vol->bind (ed.P (ch (c, "vol")));
     grpAtt.reset();
     grpAtt = std::make_unique<ComboBoxParameterAttachment> (*ed.P (ch (c, "grp")), grp);
@@ -809,7 +811,7 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     for (int i = 0; i < 8; ++i)
     {
         auto* s = strips.add (new ChannelStrip (*this));
-        for (auto* k : { s->color.get(), s->dly.get(), s->rm.get(), s->gain.get(), s->vol.get() })
+        for (auto* k : { s->color.get(), s->dly.get(), s->rm.get(), s->gain.get(), s->pitch.get(), s->vol.get() })
             content.addAndMakeVisible (k);
         content.addAndMakeVisible (s->grp);
         content.addAndMakeVisible (s->sel);
@@ -908,11 +910,11 @@ void ChopEditor::layout()
         auto* s = strips[i];
         const int x = stripX0 + i * stripStep;
         int row = 0;
-        for (auto* k : { s->color.get(), s->dly.get(), s->rm.get(), s->gain.get() })
+        for (auto* k : { s->color.get(), s->dly.get(), s->rm.get(), s->gain.get(), s->pitch.get() })
             k->setBounds (x + (stripW - 42) / 2, rowY0 + row++ * rowH + 4, 42, 42);
-        s->grp.setBounds (x + 2, rowY0 + 4 * rowH + 6, stripW - 4, 20);
-        s->sel.setBounds (x + (stripW - 54) / 2, rowY0 + 4 * rowH + 32, 54, 24);
-        const int fy = rowY0 + 4 * rowH + 64;
+        s->grp.setBounds (x + 2, rowY0 + 5 * rowH + 6, stripW - 4, 20);
+        s->sel.setBounds (x + (stripW - 54) / 2, rowY0 + 5 * rowH + 32, 54, 24);
+        const int fy = rowY0 + 5 * rowH + 64;
         s->vol->setBounds (x + (stripW - 44) / 2, fy, 44, mixerR.getBottom() - 12 - 20 - fy);
     }
 
@@ -1036,7 +1038,7 @@ void ChopEditor::setBank (int b)
     content.repaint (mixerR);
 }
 
-static const char* const chanParams[] = { "color", "dly", "rm", "gain", "vol", "grp" };
+static const char* const chanParams[] = { "color", "dly", "rm", "gain", "vol", "grp", "pitch" };
 
 bool ChopEditor::mixerAtDefaults()
 {
@@ -1411,10 +1413,10 @@ void ChopEditor::paintContent (Graphics& g)
     {
         g.setColour (T.textDim);
         g.setFont (lnf.F (9.5f));
-        const char* rows[] = { "COLOR", "DELAY", "ROOM", "GAIN" };
-        for (int i = 0; i < 4; ++i)
+        const char* rows[] = { "COLOR", "DELAY", "ROOM", "GAIN", "PITCH" };
+        for (int i = 0; i < 5; ++i)
             g.drawText (rows[i], mixerR.getX() + 14, rowY0 + i * rowH, 50, 50, Justification::centredLeft, false);
-        g.drawText ("GROUP", mixerR.getX() + 14, rowY0 + 4 * rowH + 6, 50, 20, Justification::centredLeft, false);
+        g.drawText ("GROUP", mixerR.getX() + 14, rowY0 + 5 * rowH + 6, 50, 20, Justification::centredLeft, false);
         // Trennlinien zwischen den Kanaelen
         for (int i = 1; i < 8; ++i)
         {

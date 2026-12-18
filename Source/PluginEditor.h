@@ -148,7 +148,7 @@ struct ChannelStrip
 {
     ChannelStrip (ChopEditor& e);
     void bind (int chan);
-    std::unique_ptr<ParamKnob> color, dly, rm, gain, vol;
+    std::unique_ptr<ParamKnob> color, dly, rm, gain, pitch, vol;
     juce::ComboBox grp;
     juce::TextButton sel { "SEL" };
     std::unique_ptr<juce::ComboBoxParameterAttachment> grpAtt;
