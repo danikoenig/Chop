@@ -1,6 +1,14 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
-### New in v1.6.0
+### New in v1.7.0
+- **LOOPS**: folder browser on the left with preview. Click to listen, double-click to load, A / B between the last two loops. While the DAW plays, a click swaps the loop in place
+- Length and tempo of a loop are detected when you load it, also from the file name
+- **OFFSET** per channel: plays a pad 1 to 3 sixteenths later, live on MIDI and in DRAG MIDI and DRAG AUDIO
+- **SHIFT**: DRAG MIDI and DRAG AUDIO start the loop up to 15 sixteenths earlier or later
+- **ALL** in DELAY and ROOM: sends every slice to the effect at once, on top of the sends in the strips
+- The room is louder and starts on STUDIO with RETURN -12 dB. Older projects: the room sounds about 9 dB louder, turn RETURN down if needed
+
+### v1.6.0
 - **PITCH** per channel, so every slice can be tuned on its own: +-12 semitones, very fine around the middle (hundredths of a semitone). Varispeed like an old hardware sampler: higher is shorter, lower is longer. Works live and on MIDI, is part of RESET, LINK and your own snapshots
 - **BOUNCE** (under GATE): like the alternating loop of the Akai S950. When a slice is shorter than the held MIDI note, it keeps playing backwards from its end, then forwards again, until you let go
 - The mixer got a PITCH row, the faders are a bit shorter

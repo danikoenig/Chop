@@ -8,6 +8,7 @@
 #include <memory>
 #include "Slicer.h"
 #include "Effects.h"
+#include "LoopInfo.h"
 
 namespace ChopIds
 {
@@ -31,11 +32,11 @@ namespace ChopIds
     inline const std::array<RoomPreset, 5>& roomPresets()
     {
         static const std::array<RoomPreset, 5> p { {
-            { "TIGHT",  0.10f, 0.10f,  0.0f, -16.0f },
-            { "BOOTH",  0.30f, 0.30f,  0.0f, -14.0f },
+            { "TIGHT",  0.10f, 0.10f,  0.0f, -12.0f },
+            { "BOOTH",  0.30f, 0.30f,  0.0f, -12.0f },
             { "STUDIO", 0.50f, 0.50f, -0.3f, -12.0f },
             { "GARAGE", 0.55f, 0.75f,  0.5f, -12.0f },
-            { "WIDE",   0.85f, 0.60f, -0.5f, -10.0f } } };
+            { "WIDE",   0.85f, 0.60f, -0.5f, -12.0f } } };
         return p;
     }
     inline juce::StringArray delayTimeNames() { return { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1/8T", "1/4T" }; }
@@ -51,7 +52,8 @@ struct SampleData
 {
     std::shared_ptr<const juce::AudioBuffer<float>> audio;   // immer stereo
     double sampleRate = 44100.0;
-    juce::String name, path;
+    juce::String name, path;                                  // path = Originaldatei
+    juce::String storedName;                                  // Name der Kopie im Projekt-Ordner
     std::vector<int> slices;                                  // Startpunkte, aufsteigend, erster = 0
     std::vector<int> inactive;                                // Marker ueber dem 16er-Limit (grau)
     std::vector<int> locked, removed, moved;                  // Handarbeit im Transient-Mode
@@ -103,7 +105,17 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     // Sample und Slices (Message-Thread)
-    bool loadFile (const juce::File& f, bool guessBars = false);   // guessBars: BARS nach Host-Tempo waehlen
+    // guessBars: Taktzahl erkennen und BARS setzen. frames > 0: genau so viele Samples nehmen (Projekt laden)
+    bool loadFile (const juce::File& f, bool guessBars = false, int frames = 0);
+    juce::File loadedSource() const;
+    void swapLastLoop();                                          // A / B: zwischen den letzten zwei Loops
+    bool canSwapLoop() const { return lastData != nullptr; }
+    bool isRunning() const { return hostPlaying.load(); }         // DAW spielt: Klick im Browser tauscht
+    bool hasHostTempo() const { return hostTempo.load(); }
+    bool previewLoop (const juce::File& f);
+    void stopLoopPreview();
+    juce::File previewSource() const { return previewFile; }
+    bool liveOffset = true;                                       // OFFSET live verzoegern (aus beim Rendern)   // guessBars: BARS nach Host-Tempo waehlen
     void unloadSample();                                          // Sample-Slot leeren
     void initAll();                                               // alles auf Anfang, ohne Sample
     std::shared_ptr<const SampleData> getData() const;
@@ -122,7 +134,7 @@ public:
     void resetMarkers();                                          // alles zurueck auf automatisch
     double getLoopBpm() const;
     double getHostBpm() const { return hostBpm.load(); }
-    void setHostBpm (double b) { hostBpm.store (b); }
+    void setHostBpm (double b) { hostBpm.store (b); hostTempo.store (b > 20.0); }
 
     // Spielen aus der Oberflaeche
     void triggerPad (int pad, float velocity = 1.0f);
@@ -158,7 +170,8 @@ public:
     std::atomic<int> dataVersion { 0 };
 
     // Zustand der Oberflaeche (wird im Projekt gespeichert)
-    int uiBank = 0, uiDelayPreset = 0, uiRoomPreset = 1, uiSelectedPad = 0;
+    int uiBank = 0, uiDelayPreset = 0, uiRoomPreset = 2, uiSelectedPad = 0;
+    bool uiBrowser = false;
     bool uiFoldTail = true;   // DRAG AUDIO: Effekt-Fahnen an den Loop-Anfang falten
 
 private:
@@ -235,6 +248,27 @@ private:
     ChopFx::Clipper clipper;
     float lastDlRet = 0.0f, lastRmRet = 0.0f, lastOut = 1.0f;
     std::atomic<double> hostBpm { 120.0 }, forcedBpm { 0.0 };
+    std::atomic<bool> hostPlaying { false }, hostTempo { false };
+    // A / B und Vorhoeren
+    std::shared_ptr<SampleData> lastData;
+    Slicer::Analysis lastAnalysis;
+    int lastBars = 0;
+    static juce::String ensureStored (const SampleData& d);
+    struct LoopPlayer { juce::AudioBuffer<float> audio; double rate = 44100.0; };
+    juce::SpinLock loopLock;
+    std::shared_ptr<LoopPlayer> loopNext, loopNow;
+    std::vector<std::shared_ptr<LoopPlayer>> loopKeep;
+    juce::File previewFile;
+    double loopPos = 0.0;
+    float loopGain = 0.0f;
+    void renderLoopPreview (float* l, float* r, int n);
+    // OFFSET: verzoegerte Noten
+    struct Pending { int at; int note; float vel; bool on; };
+    std::array<Pending, 256> pend {};
+    int numPend = 0;
+    juce::MidiBuffer merged;
+    std::array<std::atomic<float>*, 16> pOff {};
+    std::atomic<float>* pShift = nullptr;
 
     // Mitschnitt fuer DRAG TAKE: Ringpuffer des Ausgangs plus Takt-Positionen
     juce::AudioBuffer<float> take;
@@ -251,7 +285,7 @@ private:
                         std::atomic<float>* gain; std::atomic<float>* vol; std::atomic<float>* grp; std::atomic<float>* pitch; };
     std::array<ChanParams, ChopIds::numPads> cp {};
     std::atomic<float> *pTrOn, *pTrAtt, *pTrSus, *pDlTime, *pDlFb, *pDlTone, *pDlRet, *pDlPp,
-                       *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pClMix, *pOut, *pVel, *pGate, *pBounce,
+                       *pDlAll = nullptr, *pRmAll = nullptr, *pRmSize, *pRmDecay, *pRmTone, *pRmRet, *pClOn, *pClHard, *pClDrive, *pClMix, *pOut, *pVel, *pGate, *pBounce,
                        *pMode, *pSens, *pBars, *pSlices, *pSnap;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopProcessor)

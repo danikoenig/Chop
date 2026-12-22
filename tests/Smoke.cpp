@@ -597,6 +597,67 @@ int main()
         FileOutputStream os (f);
         PNGImageFormat().writeImageToStream (img, os);
     }
+    // 1.7.0: OFFSET, SHIFT, ALL, Loop-Browser
+    {
+        ChopProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 480); p.prepareToPlay (48000.0, 480);
+        p.setHostBpm (120.0);
+        auto loop17 = makeLoop (48000.0, 120.0, 1);
+        auto setp = [&p] (const String& id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        setp ("mode", 1.0f); setp ("bars", 0.0f);
+        check (p.loadFile (loop17, true), "1.7: Laden");
+        auto firstSound = [&p] (int note)
+        {
+            juce::AudioBuffer<float> o (2, 480); juce::MidiBuffer m;
+            for (int b = 0; b < 40; ++b) { m.clear(); p.processBlock (o, m); }   // ausklingen lassen
+            for (int b = 0; b < 60; ++b)
+            {
+                m.clear(); if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, note, 1.0f), 0);
+                p.processBlock (o, m);
+                for (int i = 0; i < 480; ++i) if (std::abs (o.getSample (0, i)) > 1.0e-4f) return b * 480 + i;
+            }
+            return -1;
+        };
+        const int base = firstSound (36);
+        setp ("c1_off", 2.0f);
+        // Note C1 mit +2/16: 0.25 s spaeter bei 120 BPM = 12000 Samples
+        juce::AudioBuffer<float> o (2, 480); juce::MidiBuffer m; int first = -1;
+        for (int b = 0; b < 60 && first < 0; ++b)
+        {
+            m.clear(); if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, 36, 1.0f), 0);
+            p.processBlock (o, m);
+            for (int i = 0; i < 480 && first < 0; ++i) if (std::abs (o.getSample (0, i)) > 1.0e-4f) first = b * 480 + i;
+        }
+        first = firstSound (36) - base;
+        std::printf ("      Ton %d Samples spaeter als ohne OFFSET\n", first);
+        check (first >= 11999 && first <= 12001, "1.7: OFFSET verzoegert den Pad um 2 Sechzehntel");
+        setp ("shift", 4.0f);
+        auto mf = p.exportMidi(); juce::FileInputStream is (mf); juce::MidiFile rd; rd.readFrom (is);
+        double t36 = -1; for (auto* ev : *rd.getTrack (0)) if (ev->message.isNoteOn() && ev->message.getNoteNumber() == 36) t36 = ev->message.getTimeStamp();
+        std::printf ("      C1 im MIDI bei Tick %.0f\n", t36);
+        check (std::abs (t36 - 6.0 * 240.0) < 2.0, "1.7: DRAG MIDI mit OFFSET und SHIFT (6 Sechzehntel)");
+        auto dry = p.exportRender(); setp ("rm_all", 1.0f); auto wet = p.exportRender();
+        check (dry.getSize() > 1000 && wet.getSize() > 1000, "1.7: DRAG AUDIO laeuft mit OFFSET und SHIFT");
+        check (p.previewLoop (loop17) && p.previewSource() == loop17, "1.7: Vorhoeren im Browser");
+        p.stopLoopPreview();
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("chop17"); dir.createDirectory();
+        auto f2 = dir.getChildFile ("Perc 126 bpm.wav"); makeLoop (48000.0, 63.0, 1).copyFileTo (f2);
+        p.loadFile (f2, true);
+        check (std::abs (p.getLoopBpm() - 126.0) < 0.5, "1.7: Takte aus dem Dateinamen");
+        p.swapLastLoop(); check (std::abs (p.getLoopBpm() - 120.0) < 0.5, "1.7: A / B");
+        juce::MemoryBlock st; p.getStateInformation (st);
+        f2.deleteFile();
+        ChopProcessor q; q.setStateInformation (st.getData(), (int) st.getSize());
+        check (q.getData() != nullptr && q.apvts.getRawParameterValue ("c1_off")->load() == 2.0f, "1.7: Projekt mit OFFSET laedt");
+        // Bild mit offenem Browser
+        p.uiBrowser = true;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        ed->setSize (ChopEditor::W + ChopEditor::browserW, ChopEditor::H);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds());
+        juce::File sf ("/home/claude/chop-shots/browser.png"); sf.deleteFile();
+        juce::FileOutputStream os (sf); juce::PNGImageFormat().writeImageToStream (img, os);
+    }
+
     std::printf (fails == 0 ? "\nALLE TESTS OK\n" : "\n%d FEHLER\n", fails);
     return fails;
 }

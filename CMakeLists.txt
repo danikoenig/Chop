@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Chop VERSION 1.6.0)
+project(Chop VERSION 1.7.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,7 @@ target_sources(Chop PRIVATE
     Source/Effects.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/LoopBrowser.cpp
     Source/Look.cpp)
 
 target_compile_definitions(Chop PUBLIC

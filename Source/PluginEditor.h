@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "Look.h"
+#include "LoopBrowser.h"
 
 class ChopEditor;
 
@@ -150,6 +151,8 @@ struct ChannelStrip
     void bind (int chan);
     std::unique_ptr<ParamKnob> color, dly, rm, gain, pitch, vol;
     juce::ComboBox grp;
+    juce::TextButton off { "OFFSET" };
+    std::unique_ptr<juce::ParameterAttachment> offAtt;
     juce::TextButton sel { "SEL" };
     std::unique_ptr<juce::ComboBoxParameterAttachment> grpAtt;
     int chan = 0;
@@ -165,7 +168,13 @@ public:
     explicit ChopEditor (ChopProcessor&);
     ~ChopEditor() override;
     void resized() override;
-    void paint (juce::Graphics&) override {}
+    void paint (juce::Graphics& g) override { g.fillAll (T().bgBottom); }
+    void showBrowser (bool open);
+    int fullW() const { return W + (proc.uiBrowser ? browserW : 0); }
+    juce::TextButton browseBtn { "LOOPS" }, shiftL { "<" }, shiftR { ">" };
+    juce::Label shiftVal;
+    std::unique_ptr<juce::ParameterAttachment> shiftAtt;
+    std::unique_ptr<LoopBrowser> browser;
 
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
@@ -182,7 +191,7 @@ public:
     void openFileChooser();
     void refreshAll();
 
-    static constexpr int W = 1640, H = 820;
+    static constexpr int W = 1640, H = 820, browserW = 300;
 
 private:
     struct Content : juce::Component
@@ -234,7 +243,7 @@ private:
     juce::String snapText;
 
     std::unique_ptr<LedButton> trOn, clOn;
-    std::unique_ptr<ParamKnob> trAtt, trSus, dlTime, dlFb, dlTone, dlRet, rmSize, rmDecay, rmTone, rmRet, clDrive, clMix, outGain;
+    std::unique_ptr<ParamKnob> trAtt, trSus, dlTime, dlFb, dlTone, dlRet, dlAll, rmAll, rmSize, rmDecay, rmTone, rmRet, clDrive, clMix, outGain;
     std::unique_ptr<Segmented> clMode;
     PopButton dlPreset, rmPreset;
 

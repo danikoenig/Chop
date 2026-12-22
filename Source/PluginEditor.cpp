@@ -749,6 +749,22 @@ void ChannelStrip::bind (int c)
     vol->bind (ed.P (ch (c, "vol")));
     grpAtt.reset();
     grpAtt = std::make_unique<ComboBoxParameterAttachment> (*ed.P (ch (c, "grp")), grp);
+    offAtt.reset();
+    offAtt = std::make_unique<ParameterAttachment> (*ed.P (ch (c, "off")), [this] (float v)
+    {
+        const int k = roundToInt (v);
+        off.setButtonText (k == 0 ? String ("OFFSET") : "+" + String (k) + "/16");
+        off.getProperties().set ("on", k != 0);
+        off.repaint();
+    });
+    offAtt->sendInitialUpdate();
+    off.setTooltip ("Plays this pad later: each click one 16th more (0 to +3). Shift-click goes back");
+    off.onClick = [this]
+    {
+        auto* p = ed.P (ch (chan, "off"));
+        const int k = roundToInt (p->convertFrom0to1 (p->getValue()));
+        offAtt->setValueAsCompleteGesture ((float) ((k + (ModifierKeys::currentModifiers.isShiftDown() ? 3 : 1)) % 4));
+    };
 }
 
 //==============================================================================
@@ -816,6 +832,7 @@ ChopEditor::ChopEditor (ChopProcessor& p)
         for (auto* k : { s->color.get(), s->dly.get(), s->rm.get(), s->gain.get(), s->pitch.get(), s->vol.get() })
             content.addAndMakeVisible (k);
         content.addAndMakeVisible (s->grp);
+        content.addAndMakeVisible (s->off);
         content.addAndMakeVisible (s->sel);
         s->sel.onClick = [this, s] { selectPad (s->chan); };
     }
@@ -835,6 +852,9 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     knob (dlTone, "dl_tone", "TONE", true);   knob (dlRet, "dl_ret", "RETURN", false);
     knob (rmSize, "rm_size", "SIZE", false);  knob (rmDecay, "rm_decay", "DECAY", false);
     knob (rmTone, "rm_tone", "TONE", true);   knob (rmRet, "rm_ret", "RETURN", false);
+    knob (dlAll, "dl_all", "ALL", false);     knob (rmAll, "rm_all", "ALL", false);
+    dlAll->slider.setTooltip ("Sends every slice to the delay, on top of the sends in the strips");
+    rmAll->slider.setTooltip ("Sends every slice to the room, on top of the sends in the strips");
     knob (clDrive, "cl_drive", "DRIVE", false);
     knob (clMix, "cl_mix", "MIX", false);
     knob (outGain, "out", "GAIN", false);
@@ -851,9 +871,24 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     layout();
 
     setResizable (true, true);
-    getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
-    setResizeLimits (W / 2, H / 2, W * 3 / 2, H * 3 / 2);
-    setSize (roundToInt (W * 0.8f), roundToInt (H * 0.8f));
+    shiftAtt = std::make_unique<ParameterAttachment> (*P ("shift"), [this] (float v)
+    {
+        const int k = roundToInt (v);
+        shiftVal.setText (k == 0 ? String ("0") : (k > 0 ? "+" : "") + String (k) + "/16", dontSendNotification);
+    });
+    shiftAtt->sendInitialUpdate();
+    shiftVal.setJustificationType (Justification::centred);
+    shiftVal.setFont (lnf.F (12.0f));
+    shiftL.onClick = [this] { auto* p = P ("shift"); shiftAtt->setValueAsCompleteGesture (jmax (-15.0f, p->convertFrom0to1 (p->getValue()) - 1.0f)); };
+    shiftR.onClick = [this] { auto* p = P ("shift"); shiftAtt->setValueAsCompleteGesture (jmin (15.0f, p->convertFrom0to1 (p->getValue()) + 1.0f)); };
+    shiftL.setTooltip ("DRAG MIDI and DRAG AUDIO start the loop one 16th earlier");
+    shiftR.setTooltip ("DRAG MIDI and DRAG AUDIO start the loop one 16th later");
+    for (Component* c : std::initializer_list<Component*> { &shiftL, &shiftVal, &shiftR, &browseBtn }) content.addAndMakeVisible (c);
+    browser = std::make_unique<LoopBrowser> (*this);
+    addChildComponent (*browser);
+    browseBtn.setTooltip ("Your loop folders: click to listen, double-click to load");
+    browseBtn.onClick = [this] { showBrowser (! proc.uiBrowser); };
+    showBrowser (proc.uiBrowser);
     refreshAll();
     updateSnapButton();
     startTimerHz (30);
@@ -867,9 +902,34 @@ ChopEditor::~ChopEditor()
 
 void ChopEditor::resized()
 {
-    const float s = (float) getWidth() / (float) W;
+    const float s = (float) getWidth() / (float) fullW();
+    const int offX = proc.uiBrowser ? browserW : 0;
     content.setBounds (0, 0, W, H);
-    content.setTransform (AffineTransform::scale (s));
+    content.setTransform (AffineTransform::translation ((float) offX, 0.0f).scaled (s));
+    if (browser != nullptr)
+    {
+        browser->setBounds (10, 14, browserW - 14, H - 28);
+        browser->setTransform (AffineTransform::scale (s));
+    }
+}
+
+void ChopEditor::showBrowser (bool open)
+{
+    float s = getWidth() > 0 ? (float) getHeight() / (float) H : 0.8f;
+    proc.uiBrowser = open;
+    if (auto* disp = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        if (disp->userArea.getWidth() > 600) s = jmin (s, (float) disp->userArea.getWidth() * 0.98f / (float) fullW());
+    s = jmax (0.5f, s);
+    setResizable (true, true);
+    getConstrainer()->setFixedAspectRatio ((double) fullW() / (double) H);
+    setResizeLimits (fullW() / 2, H / 2, fullW() * 3 / 2, H * 3 / 2);
+    browser->setVisible (open);
+    if (open) browser->rebuild();
+    browseBtn.getProperties().set ("on", open);
+    browseBtn.repaint();
+    setSize (roundToInt ((float) fullW() * s), roundToInt ((float) H * s));
+    resized();
+    repaint();
 }
 
 void ChopEditor::layout()
@@ -885,7 +945,7 @@ void ChopEditor::layout()
     snapLed->setBounds (489, y, 56, 26);
 
     const int gx = padsR.getX() + 12, gy = padsR.getY() + 18, gw = padsR.getWidth() - 24;
-    const int gh = padsR.getHeight() - 18 - 12 - 36 - 10;
+    const int gh = padsR.getHeight() - 18 - 12 - 36 - 10 - 34;
     const int pw = (gw - 24) / 4, ph = (gh - 24) / 4;
     for (int i = 0; i < numPads; ++i)
     {
@@ -894,6 +954,12 @@ void ChopEditor::layout()
         pads[i]->setBounds (gx + col * (pw + 8), gy + row * (ph + 8), pw, ph);
     }
     const int by = padsR.getBottom() - 12 - 36;
+    {
+        const int sy = by - 34, sx = gx + 156 + 60;
+        shiftL.setBounds (sx, sy, 30, 24);
+        shiftVal.setBounds (sx + 34, sy, 70, 24);
+        shiftR.setBounds (sx + 108, sy, 30, 24);
+    }
     velKnob->setBounds (gx, by, 84, 36);
     gateLed->setBounds (gx + 88, by, 66, 18);
     bounceLed->setBounds (gx + 88, by + 18, 66, 18);
@@ -901,6 +967,7 @@ void ChopEditor::layout()
     int bi = 0;
     for (auto* b : { &dragSlice, &dragMidi, &dragAudio, &dragTake })
         b->setBounds (bx + bi++ * (bw + 6), by + 4, bw, 28);
+    browseBtn.setBounds (headerR.getX() + 296, headerR.getY() + 9, 96, 26);
 
     resetBtn.setBounds (mixerR.getX() + 14, mixerR.getY() + 18, 110, 24);
     bankB.setBounds (mixerR.getRight() - 14 - 80, mixerR.getY() + 18, 80, 24);
@@ -916,8 +983,9 @@ void ChopEditor::layout()
         for (auto* k : { s->color.get(), s->dly.get(), s->rm.get(), s->gain.get(), s->pitch.get() })
             k->setBounds (x + (stripW - 42) / 2, rowY0 + row++ * rowH + 4, 42, 42);
         s->grp.setBounds (x + 2, rowY0 + 5 * rowH + 6, stripW - 4, 20);
-        s->sel.setBounds (x + (stripW - 54) / 2, rowY0 + 5 * rowH + 32, 54, 24);
-        const int fy = rowY0 + 5 * rowH + 64;
+        s->off.setBounds (x + 2, rowY0 + 5 * rowH + 30, stripW - 4, 20);
+        s->sel.setBounds (x + (stripW - 54) / 2, rowY0 + 5 * rowH + 56, 54, 24);
+        const int fy = rowY0 + 5 * rowH + 88;
         s->vol->setBounds (x + (stripW - 44) / 2, fy, 44, mixerR.getBottom() - 12 - 20 - fy);
     }
 
@@ -930,12 +998,12 @@ void ChopEditor::layout()
     {
         auto c = fxCard (1);
         dlPreset.setBounds (c.getX() + 14, c.getY() + 16, 110, 20);
-        dlTime->setBounds (fxRow (1, 0)); dlFb->setBounds (fxRow (1, 1)); dlTone->setBounds (fxRow (1, 2)); dlRet->setBounds (fxRow (1, 3));
+        dlTime->setBounds (fxRow (1, 0)); dlFb->setBounds (fxRow (1, 1)); dlTone->setBounds (fxRow (1, 2)); dlRet->setBounds (fxRow (1, 3)); dlAll->setBounds (fxRow (1, 4));
     }
     {
         auto c = fxCard (2);
         rmPreset.setBounds (c.getX() + 14, c.getY() + 16, 110, 20);
-        rmSize->setBounds (fxRow (2, 0)); rmDecay->setBounds (fxRow (2, 1)); rmTone->setBounds (fxRow (2, 2)); rmRet->setBounds (fxRow (2, 3));
+        rmSize->setBounds (fxRow (2, 0)); rmDecay->setBounds (fxRow (2, 1)); rmTone->setBounds (fxRow (2, 2)); rmRet->setBounds (fxRow (2, 3)); rmAll->setBounds (fxRow (2, 4));
     }
     {
         auto c = fxCard (3);
@@ -954,6 +1022,7 @@ void ChopEditor::applyTheme (int idx)
     themeIdx = idx;
     lnf.setTheme (&ChopColours::themeFor (idx));
     sendLookAndFeelChange();
+    if (browser != nullptr) browser->applyLook();
     content.repaint();
 }
 
@@ -1239,12 +1308,18 @@ void ChopEditor::Content::mouseDown (const MouseEvent& e)
 bool ChopEditor::isInterestedInFileDrag (const StringArray& files)
 {
     for (auto& f : files)
-        if (File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg")) return true;
+        if (File (f).isDirectory() || File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg")) return true;
     return false;
 }
 
 void ChopEditor::filesDropped (const StringArray& files, int, int)
 {
+    if (File (files[0]).isDirectory())   // Ordner aufs Fenster: in den Browser
+    {
+        if (! proc.uiBrowser) showBrowser (true);
+        browser->addFolder (File (files[0]));
+        return;
+    }
     for (auto& f : files)
         if (proc.loadFile (File (f), true)) { selSlice = 0; refreshAll(); return; }
 }
@@ -1410,6 +1485,9 @@ void ChopEditor::paintContent (Graphics& g)
 
     // Pads
     drawCard (g, padsR, "PADS", T, lnf);
+    g.setColour (T.textDim);
+    g.setFont (lnf.F (9.5f));
+    g.drawText ("SHIFT (DRAG MIDI / AUDIO)", padsR.getX() + 12 + 156 - 100, shiftL.getY(), 154, 24, Justification::centredLeft, false);
 
     // Mixer
     drawCard (g, mixerR, "MIXER", T, lnf);
@@ -1420,6 +1498,7 @@ void ChopEditor::paintContent (Graphics& g)
         for (int i = 0; i < 5; ++i)
             g.drawText (rows[i], mixerR.getX() + 14, rowY0 + i * rowH, 50, 50, Justification::centredLeft, false);
         g.drawText ("GROUP", mixerR.getX() + 14, rowY0 + 5 * rowH + 6, 50, 20, Justification::centredLeft, false);
+        g.drawText ("OFFSET", mixerR.getX() + 14, rowY0 + 5 * rowH + 30, 50, 20, Justification::centredLeft, false);
         // Trennlinien zwischen den Kanaelen
         for (int i = 1; i < 8; ++i)
         {

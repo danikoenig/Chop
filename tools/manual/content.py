@@ -24,6 +24,11 @@ CONTENT = {
  ],
  "first": "First beat: drag DRAG MIDI onto the track, then move notes around, put the snare on pad group 1 with the hats, and send it to the delay.",
  "sections": [
+  ("#4d8dff", "LOOPS (folder browser)", [
+    ("OPEN", "The LOOPS button in the header opens the panel on the left. + FOLDER adds a folder, or drop a folder on the window. Right-click one of your folders to take it off the list; the files stay."),
+    ("LISTEN", "Click a loop to hear it in its original tempo, STOP ends it, double-click loads it. Arrow keys step through the list. While the DAW plays, a click swaps the loop in place."),
+    ("A / B", "Switches between the last two loops, with their markers."),
+    ("BARS", "Length and tempo are detected when you load: from a tempo in the file name, the DAW tempo or the length.")]),
   ("#4d8dff", "DISPLAY", [
     ("LOAD", "Drop a WAV, AIFF or FLAC file on the window, or click the display or the file name. CHOP keeps a copy, so the project still works when the original moves."),
     ("MARKERS", "Click the marker strip at the top to add a marker. Drag a marker to move it, drag it up or down out of the display to delete it. Double-click works too. Markers snap to a zero crossing, hold Alt (Option) to place them freely."),
@@ -45,6 +50,7 @@ CONTENT = {
     ("PADS", "16 pads, pad 1 bottom left on C1 up to pad 16 on D#2. Play with MIDI or the mouse (higher on the pad = louder). They light up when they play."),
     ("DRAG SLICE", "Drags the selected slice as WAV file into your DAW."),
     ("DRAG MIDI", "Drags a MIDI clip that plays the loop with the pads, in the loop's original timing."),
+    ("SHIFT", "Above the drag buttons: DRAG MIDI and DRAG AUDIO start the loop up to 15 sixteenths earlier or later. What falls off the end comes back at the start."),
     ("DRAG AUDIO", "Renders the loop through mixer and effects as it is set right now and drags it as WAV into an audio track. Delay and room tails are folded into the start, so the file loops seamlessly (settings menu: switch off for the full tail)."),
     ("DRAG TAKE", "CHOP always records its output. Play, ride the faders, throw delays, then drag the last bars (BARS) as WAV, cut on the bar lines of the DAW."),
     ("VEL", "Velocity sensitivity for all pads: 0 % every hit equally loud, 100 % full velocity."),
@@ -58,6 +64,7 @@ CONTENT = {
     ("BOUNCE", "Like the alternating loop of the Akai S950: when a slice is shorter than the MIDI note is held, it keeps playing backwards from its end, then forwards again, until you let go. Needs GATE. Off by default."),
     ("PITCH", "Tunes the slice of this channel, up to one octave down or up (+-12 st). Very fine around the middle (hundredths of a semitone), coarser towards the ends. Double-click resets. Like on an old hardware sampler, pitch changes the speed: higher is shorter, lower is longer. Works live, also on MIDI. Saved in your own snapshots."),
     ("GROUP", "Mute groups like on an MPC: pads in the same group cut each other off, e.g. open and closed hi-hat."),
+    ("OFFSET", "Plays this pad later: each click one 16th more, 0 to +3, Shift-click goes back. Live on MIDI, in DRAG MIDI and DRAG AUDIO. An off-beat hat lands between the beats, a clap on the two."),
     ("SEL", "Selects the pad and its slice (for DRAG SLICE)."),
     ("RESET", "Sets all 16 channels back to default. Then the button shows UNDO RESET. Slices, pads and effects stay. Double-click a single control to reset only that one."),
     ("SNAPSHOTS", "Pop-up with 6 grooves made only with volume (STRAIGHT, DOWNBEAT, OFFBEAT, SHUFFLE, LAID BACK, GHOST). A groove sets each fader by where its slice sits in the beat (1, e, &, a), so loud-soft-medium accents give a swing feel without moving the timing. <b>Save snapshot</b> stores your own: faders, gain, color, sends, mute groups, delay and room. Undo, delete and the snapshot folder are in the same menu. A * after the name means you changed something since."),
@@ -67,8 +74,8 @@ CONTENT = {
   ]),
   ("#ff9a4d", "EFFECTS", [
     ("TRANSIENT", "ATTACK and SUSTAIN from -100 to +100 for all pads, computed per hit. ON switches it."),
-    ("DELAY", "Tempo-synced delay. Presets CLEAN, SLAP, TAPE, DUB, THROW and Ping-Pong in the pop-up. TIME, FEEDBK (over 100 % it builds up), TONE, RETURN."),
-    ("ROOM", "Short drum room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN."),
+    ("DELAY", "Tempo-synced delay. Presets CLEAN, SLAP, TAPE, DUB, THROW and Ping-Pong in the pop-up. TIME, FEEDBK (over 100 % it builds up), TONE, RETURN, ALL (every slice into the delay at once)."),
+    ("ROOM", "Short drum room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN, ALL (every slice into the room at once, on top of the sends in the strips)."),
     ("CLIPPER", "SOFT or HARD, ON, DRIVE and MIX. MIX below 100 % blends the original back in (parallel clipping)."),
     ("OUTPUT", "GAIN and a meter."),
   ]),
@@ -108,6 +115,11 @@ CONTENT = {
  ],
  "first": "Erster Beat: DRAG MIDI auf die Spur ziehen, Noten verschieben, die Hats in GROUP 1 legen und die Snare ins Delay schicken.",
  "sections": [
+  ("#4d8dff", "LOOPS (Ordner-Browser)", [
+    ("ÖFFNEN", "Der Button LOOPS in der Kopfzeile öffnet links die Leiste. + FOLDER fügt einen Ordner hinzu, oder zieh einen Ordner aufs Fenster. Rechtsklick auf einen deiner Ordner nimmt ihn aus der Liste, die Dateien bleiben."),
+    ("VORHÖREN", "Ein Klick spielt den Loop im Original-Tempo, STOP beendet, Doppelklick lädt. Mit den Pfeiltasten gehst du durch die Liste. Spielt die DAW, tauscht ein Klick den Loop direkt aus."),
+    ("A / B", "Wechselt zwischen den letzten zwei Loops, samt Markern."),
+    ("BARS", "Länge und Tempo werden beim Laden erkannt: aus einem Tempo im Dateinamen, dem DAW-Tempo oder der Länge.")]),
   ("#4d8dff", "DISPLAY", [
     ("LADEN", "Eine WAV-, AIFF- oder FLAC-Datei ins Fenster ziehen oder ins Display bzw. auf den Dateinamen klicken. CHOP legt eine Kopie an, das Projekt funktioniert auch, wenn das Original verschoben wird."),
     ("MARKER", "Klick in die Marker-Leiste oben setzt einen Marker. Marker ziehen zum Verschieben, nach oben oder unten aus dem Display ziehen löscht ihn. Doppelklick geht auch. Marker rasten auf einem Nulldurchgang ein, mit gedrückter Alt-Taste (Option) frei setzen."),
@@ -129,6 +141,7 @@ CONTENT = {
     ("PADS", "16 Pads, Pad 1 unten links auf C1 bis Pad 16 auf D#2. Spielen per MIDI oder Maus (weiter oben auf dem Pad = lauter). Sie leuchten beim Spielen."),
     ("DRAG SLICE", "Zieht die gewählte Slice als WAV-Datei in die DAW."),
     ("DRAG MIDI", "Zieht einen MIDI-Clip in die DAW, der den Loop mit den Pads im Original-Timing spielt."),
+    ("SHIFT", "Über den Drag-Buttons: DRAG MIDI und DRAG AUDIO beginnen den Loop bis zu 15 Sechzehntel früher oder später. Was hinten herausfällt, kommt vorne wieder."),
     ("DRAG AUDIO", "Rechnet den Loop mit Mixer und Effekten so, wie alles gerade eingestellt ist, und zieht ihn als WAV in eine Audiospur. Delay- und Room-Fahnen werden an den Anfang gefaltet, damit die Datei nahtlos loopt (im Settings-Menü abschaltbar für die ganze Fahne)."),
     ("DRAG TAKE", "CHOP nimmt seinen Ausgang ständig auf. Spielen, Fader fahren, Delays reingeben, dann die letzten Takte (BARS) als WAV rausziehen, geschnitten auf die Taktgrenzen der DAW."),
     ("VEL", "Velocity Sensitivity für alle Pads: 0 % jeder Schlag gleich laut, 100 % volle Anschlagstärke."),
@@ -142,6 +155,7 @@ CONTENT = {
     ("BOUNCE", "Wie der Alternating Loop des Akai S950: Ist die Slice kürzer als die MIDI-Note gehalten wird, läuft sie vom Ende rückwärts weiter, dann wieder vorwärts, bis du loslässt. Braucht GATE. Standardmässig aus."),
     ("PITCH", "Stimmt den Slice dieses Kanals, bis zu eine Oktave tiefer oder höher (+-12 st). Um die Mitte sehr fein (Hundertstel-Halbtöne), zu den Enden gröber. Doppelklick setzt zurück. Wie bei einem alten Hardware-Sampler ändert Pitch die Geschwindigkeit: höher ist kürzer, tiefer ist länger. Wirkt live, auch per MIDI. Wird in eigenen Snapshots gespeichert."),
     ("GROUP", "Mute Groups wie bei der MPC: Pads derselben Gruppe schneiden sich ab, z.B. offene und geschlossene Hi-Hat."),
+    ("OFFSET", "Spielt dieses Pad später: jeder Klick ein Sechzehntel mehr, 0 bis +3, Shift-Klick geht zurück. Live über MIDI, in DRAG MIDI und DRAG AUDIO. So kommt eine Offbeat-Hat zwischen die Schläge oder ein Clap auf die Zwei."),
     ("SEL", "Wählt das Pad und seine Slice (für DRAG SLICE)."),
     ("RESET", "Setzt alle 16 Kanäle zurück. Danach heisst der Button UNDO RESET. Slices, Pads und Effekte bleiben. Doppelklick auf einen Regler setzt nur diesen zurück."),
     ("SNAPSHOTS", "Pop-up mit 6 Grooves nur aus Lautstärke (STRAIGHT, DOWNBEAT, OFFBEAT, SHUFFLE, LAID BACK, GHOST). Ein Groove stellt jeden Fader danach, wo seine Slice im Schlag liegt (1, e, &, a). So entsteht mit laut-leise-mittel ein Swing-Gefühl, ohne das Timing zu verschieben. <b>Save snapshot</b> speichert deinen eigenen: Fader, Gain, Color, Sends, Mute Groups, Delay und Room. Rückgängig, Löschen und der Snapshot-Ordner sind im selben Menü. Ein * nach dem Namen heisst: seither verändert."),
@@ -151,8 +165,8 @@ CONTENT = {
   ]),
   ("#ff9a4d", "EFFEKTE", [
     ("TRANSIENT", "ATTACK und SUSTAIN von -100 bis +100 für alle Pads, pro Schlag gerechnet. ON schaltet ihn."),
-    ("DELAY", "Delay im DAW-Tempo. Presets CLEAN, SLAP, TAPE, DUB, THROW und Ping-Pong im Pop-up. TIME, FEEDBK (über 100 % schaukelt es sich auf), TONE, RETURN."),
-    ("ROOM", "Kurzer Drum-Room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN."),
+    ("DELAY", "Delay im DAW-Tempo. Presets CLEAN, SLAP, TAPE, DUB, THROW und Ping-Pong im Pop-up. TIME, FEEDBK (über 100 % schaukelt es sich auf), TONE, RETURN, ALL (alle Slices auf einmal ins Delay)."),
+    ("ROOM", "Kurzer Drum-Room. Presets TIGHT, BOOTH, STUDIO, GARAGE, WIDE. SIZE, DECAY, TONE, RETURN, ALL (alle Slices auf einmal in den Room, zusätzlich zu den Sends der Kanalzüge)."),
     ("CLIPPER", "SOFT oder HARD, ON, DRIVE und MIX. MIX unter 100 % mischt das Original dazu (Parallel-Clipping)."),
     ("OUTPUT", "GAIN und Pegelanzeige."),
   ]),
