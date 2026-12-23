@@ -1,5 +1,8 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.8.1
+- **MONO** next to SHIFT: every new slice fades out all others, like a REX player in mono
+
 ### New in v1.8.0
 - **REV** per channel: plays the slice of a pad backwards
 - **FADE** per channel: SOFT, MED or LONG for softer slices

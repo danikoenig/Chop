@@ -228,7 +228,7 @@ private:
     WaveView wave { *this };
     std::unique_ptr<Segmented> modeSeg, barsSeg, slicesSeg;
     std::unique_ptr<ParamKnob> sensKnob;
-    std::unique_ptr<LedButton> snapLed, gateLed, bounceLed;
+    std::unique_ptr<LedButton> snapLed, gateLed, bounceLed, monoLed;
     juce::OwnedArray<PadView> pads;
     DragExportButton dragSlice, dragMidi, dragAudio, dragTake;
     std::unique_ptr<ParamKnob> velKnob;

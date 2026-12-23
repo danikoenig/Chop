@@ -56,6 +56,7 @@ CONTENT = {
     ("DRAG TAKE", "CHOP always records its output. Play, ride the faders, throw delays, then drag the last bars (BARS) as WAV, cut on the bar lines of the DAW."),
     ("VEL", "Velocity sensitivity for all pads: 0 % every hit equally loud, 100 % full velocity."),
     ("GATE", "On (default): a slice plays only as long as its MIDI note, like REX files. Take the DRAG MIDI clip, keep the groove and move notes to other pads for variations, nothing overlaps. Off: every slice plays to its end."),
+    ("MONO", "Above GATE, next to SHIFT. Every new slice fades out all others in a few milliseconds, like a REX player in mono. No tails overlap, also with GATE off. Mute groups are then not needed."),
   ]),
   ("#ff9a4d", "MIXER", [
     ("A / B", "Shows pads 1-8 or 9-16. Hidden channels keep running and can be automated."),
@@ -150,6 +151,7 @@ CONTENT = {
     ("DRAG TAKE", "CHOP nimmt seinen Ausgang ständig auf. Spielen, Fader fahren, Delays reingeben, dann die letzten Takte (BARS) als WAV rausziehen, geschnitten auf die Taktgrenzen der DAW."),
     ("VEL", "Velocity Sensitivity für alle Pads: 0 % jeder Schlag gleich laut, 100 % volle Anschlagstärke."),
     ("GATE", "An (Standard): eine Slice spielt nur so lange wie ihre MIDI-Note, wie bei REX-Files. DRAG MIDI nehmen, Groove behalten und Noten auf andere Pads schieben für Variationen, nichts überlagert sich. Aus: jede Slice spielt bis zu ihrem Ende."),
+    ("MONO", "Über GATE, neben SHIFT. Jede neue Slice blendet alle anderen in wenigen Millisekunden aus, wie ein REX-Player in Mono. Keine Fahnen überlagern sich, auch mit GATE aus. Mute-Gruppen braucht es dann nicht."),
   ]),
   ("#ff9a4d", "MIXER", [
     ("A / B", "Zeigt Pad 1-8 oder 9-16. Die versteckten Kanäle laufen weiter und sind automatisierbar."),
