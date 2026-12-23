@@ -648,7 +648,51 @@ int main()
         f2.deleteFile();
         ChopProcessor q; q.setStateInformation (st.getData(), (int) st.getSize());
         check (q.getData() != nullptr && q.apvts.getRawParameterValue ("c1_off")->load() == 2.0f, "1.7: Projekt mit OFFSET laedt");
+        // 1.8.0: REV, FADE, SPLIT
+        {
+            ChopProcessor r; r.setPlayConfigDetails (0, 2, 48000.0, 480); r.prepareToPlay (48000.0, 480);
+            auto rp = [&r] (const String& id, float v) { auto* q = r.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            rp ("mode", 1.0f); rp ("bars", 0.0f); rp ("cl_on", 0.0f); rp ("gate", 0.0f); rp ("tr_on", 0.0f);
+            r.loadFile (loop17, true);
+            auto take = [&r] (int note)
+            {
+                juce::AudioBuffer<float> o (2, 480), all (1, 480 * 60); juce::MidiBuffer m;
+                for (int b = 0; b < 60; ++b) { m.clear(); r.processBlock (o, m); }
+                for (int b = 0; b < 60; ++b)
+                {
+                    m.clear(); if (b == 0) m.addEvent (juce::MidiMessage::noteOn (1, note, 1.0f), 0);
+                    r.processBlock (o, m); all.copyFrom (0, b * 480, o, 0, 0, 480);
+                }
+                return all;
+            };
+            auto fwd = take (36);
+            rp ("c1_rev", 1.0f); auto bwd = take (36); rp ("c1_rev", 0.0f);
+            // vorwaerts: Spitze am Anfang, rueckwaerts: Spitze gegen Ende der Slice
+            const int len = r.getData()->sliceEnd (0) - r.getData()->sliceStart (0);
+            auto peakAt = [] (const juce::AudioBuffer<float>& x) { int at = 0; float pk = 0; for (int i = 0; i < x.getNumSamples(); ++i) if (std::abs (x.getSample (0, i)) > pk) { pk = std::abs (x.getSample (0, i)); at = i; } return at; };
+            std::printf ("      REV: Spitze bei %d statt %d (Slice %d Samples)\n", peakAt (bwd), peakAt (fwd), len);
+            check (peakAt (fwd) < len / 4 && peakAt (bwd) > len / 2 && peakAt (bwd) <= len, "1.8: REV spielt die Slice rueckwaerts");
+            rp ("c1_fade", 3.0f); auto soft = take (36); rp ("c1_fade", 0.0f);
+            const float rf = fwd.getRMSLevel (0, len * 3 / 4, len / 4), rs = soft.getRMSLevel (0, len * 3 / 4, len / 4);
+            check (rs < rf * 0.5f && soft.getMagnitude (0, 0, 48) < fwd.getMagnitude (0, 0, 48), "1.8: FADE LONG blendet weich ein und aus");
+            const int n0 = (int) r.getData()->slices.size();
+            check (n0 < 16 ? r.splitSlice (0, 2) && (int) r.getData()->slices.size() == n0 + 1 : ! r.splitSlice (0, 2), "1.8: SPLIT");
+            rp ("c2_rev", 1.0f); rp ("c3_fade", 2.0f);
+            juce::MemoryBlock st2; r.getStateInformation (st2);
+            ChopProcessor q2; q2.setStateInformation (st2.getData(), (int) st2.getSize());
+            check (q2.apvts.getRawParameterValue ("c2_rev")->load() > 0.5f && q2.apvts.getRawParameterValue ("c3_fade")->load() == 2.0f, "1.8: Projekt mit REV und FADE laedt");
+        }
+        {
+            ChopProcessor r; r.setPlayConfigDetails (0, 2, 48000.0, 480); r.prepareToPlay (48000.0, 480);
+            auto rp = [&r] (const String& id, float v) { auto* q = r.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            rp ("mode", 1.0f); rp ("bars", 0.0f); rp ("slices", 1.0f);
+            r.loadFile (loop17, true);
+            const int a = r.getData()->sliceStart (1), b = r.getData()->sliceEnd (1);
+            check (r.splitSlice (1, 4) && (int) r.getData()->slices.size() == 11 && std::abs (r.getData()->sliceStart (3) - (a + (b - a) / 2)) < 200, "1.8: SPLIT 4 im GRID-Modus");
+        }
         // Bild mit offenem Browser
+        for (auto [id, v] : { std::pair<const char*, float> { "c2_rev", 1.0f }, { "c3_fade", 1.0f }, { "c5_fade", 3.0f }, { "c7_rev", 1.0f } })
+            setp (id, v);
         p.uiBrowser = true;
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (ChopEditor::W + ChopEditor::browserW, ChopEditor::H);

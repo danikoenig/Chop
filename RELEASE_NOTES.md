@@ -1,5 +1,10 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.8.0
+- **REV** per channel: plays the slice of a pad backwards
+- **FADE** per channel: SOFT, MED or LONG for softer slices
+- **SPLIT 2 / SPLIT 4**: cuts the slice of the selected pad into equal parts
+
 ### New in v1.7.0
 - **LOOPS**: folder browser on the left with preview. Click to listen, double-click to load, A / B between the last two loops. While the DAW plays, a click swaps the loop in place
 - Length and tempo of a loop are detected when you load it, also from the file name

@@ -126,6 +126,7 @@ public:
     // Marker von Hand (Transient: gesetzte und verschobene Marker werden gesperrt; Grid: direkt)
     bool isTransientMode() const { return pMode->load() < 0.5f; }
     void addMarker (int pos, bool zeroCross);
+    bool splitSlice (int slice, int parts);     // SPLIT: Slice in 2 oder 4 Teile
     void moveMarker (int from, int to, bool zeroCross);
     void deleteMarker (int pos);
     void setMarkerLocked (int pos, bool lock);
@@ -214,6 +215,8 @@ private:
         int dir = 1;          // 1 = vorwaerts, -1 = rueckwaerts (BOUNCE)
         float gain = 1.0f, fade = 1.0f, fadeStep = 0.0f;
         int age = 0;
+        int fadeMode = 0;     // FADE des Kanals
+        double total = -1.0;  // Laenge der Slice in Samples (fuer FADE)
     };
     Voice* startVoice (int chan, int slice, float velocity, const SampleData& d);
     void renderVoices (const SampleData& d, int offset, int n);
@@ -267,7 +270,7 @@ private:
     std::array<Pending, 256> pend {};
     int numPend = 0;
     juce::MidiBuffer merged;
-    std::array<std::atomic<float>*, 16> pOff {};
+    std::array<std::atomic<float>*, 16> pOff {}, pRev {}, pFade {};
     std::atomic<float>* pShift = nullptr;
 
     // Mitschnitt fuer DRAG TAKE: Ringpuffer des Ausgangs plus Takt-Positionen

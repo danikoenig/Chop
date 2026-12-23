@@ -46,6 +46,9 @@ AudioProcessorValueTreeState::ParameterLayout ChopProcessor::createLayout()
         l.add (std::make_unique<AudioParameterFloat> (pid (ch (i, "pitch")), n + "Pitch", pitchRange, 0.0f,
                                                       AudioParameterFloatAttributes().withStringFromValueFunction (stStr)));
             l.add (std::make_unique<AudioParameterChoice> (pid (ch (i, "off")), n + "Offset", StringArray { "0", "+1/16", "+2/16", "+3/16" }, 0));
+            // 1.8.0: rueckwaerts und weiche Slices
+            l.add (std::make_unique<AudioParameterBool> (pid (ch (i, "rev")), n + "Reverse", false));
+            l.add (std::make_unique<AudioParameterChoice> (pid (ch (i, "fade")), n + "Fade", StringArray { "Off", "Soft", "Medium", "Long" }, 0));
     l.add (std::make_unique<AudioParameterChoice> (pid (ch (i, "grp")), n + "Mute Group", StringArray { "Off", "1", "2", "3", "4" }, 0));
     }
 
@@ -122,7 +125,12 @@ ChopProcessor::ChopProcessor()
     auto P = [this] (const char* id) { return apvts.getRawParameterValue (id); };
     pTrOn = P ("tr_on"); pTrAtt = P ("tr_att"); pTrSus = P ("tr_sus");
     pDlTime = P ("dl_time"); pDlFb = P ("dl_fb"); pDlTone = P ("dl_tone"); pDlRet = P ("dl_ret"); pDlPp = P ("dl_pp");
-    for (int i = 0; i < numPads; ++i) pOff[(size_t) i] = apvts.getRawParameterValue (ch (i, "off"));
+    for (int i = 0; i < numPads; ++i)
+    {
+        pOff[(size_t) i] = apvts.getRawParameterValue (ch (i, "off"));
+        pRev[(size_t) i] = apvts.getRawParameterValue (ch (i, "rev"));
+        pFade[(size_t) i] = apvts.getRawParameterValue (ch (i, "fade"));
+    }
     pShift = P ("shift");
     pDlAll = P ("dl_all"); pRmAll = P ("rm_all");
     pRmSize = P ("rm_size"); pRmDecay = P ("rm_decay"); pRmTone = P ("rm_tone"); pRmRet = P ("rm_ret");
@@ -652,6 +660,33 @@ int ChopProcessor::snapZc (const SampleData& d, int pos) const
     return Slicer::snapToZeroCrossing (*d.audio, pos, (int) (d.sampleRate * 0.002));
 }
 
+bool ChopProcessor::splitSlice (int slice, int parts)
+{
+    auto cur = getData();
+    if (cur == nullptr || cur->audio == nullptr || ! isPositiveAndBelow (slice, (int) cur->slices.size()) || parts < 2) return false;
+    const int a = cur->sliceStart (slice), b = cur->sliceEnd (slice);
+    const int minLen = (int) (cur->sampleRate * 0.015);
+    if (b - a < parts * minLen) return false;
+    if ((int) cur->slices.size() + parts - 1 > Slicer::maxSlices) return false;
+    std::vector<int> add;
+    for (int k = 1; k < parts; ++k)
+        add.push_back (jlimit (a + minLen / 2, b - minLen / 2, snapZc (*cur, a + (int) ((int64) (b - a) * k / parts))));
+    if (! isTransientMode())
+    {
+        auto m = cur->slices;
+        m.insert (m.end(), add.begin(), add.end());
+        setSlices (m, true);
+        return true;
+    }
+    auto d = std::make_shared<SampleData> (*cur);
+    // alle bestehenden Marker fest machen, damit die Teilung keinen anderen verdraengt
+    for (int q : d->slices)
+        if (q >= 64 && ! d->isLocked (q)) d->locked.push_back (q);
+    d->locked.insert (d->locked.end(), add.begin(), add.end());
+    rebuild (d, true);
+    return true;
+}
+
 void ChopProcessor::addMarker (int pos, bool zeroCross)
 {
     auto cur = getData();
@@ -846,6 +881,13 @@ ChopProcessor::Voice* ChopProcessor::startVoice (int chan, int slice, float velo
     v.gain = velocity;
     v.fade = 1.0f; v.fadeStep = 0.0f;
     v.age = 0;
+    v.fadeMode = jlimit (0, 3, roundToInt (pFade[(size_t) chan]->load()));
+    v.total = -1.0;
+    if (pRev[(size_t) chan]->load() > 0.5f)   // REV: von hinten nach vorn
+    {
+        v.dir = -1;
+        v.pos = (double) jmax (v.start, jmin (v.end, d.length()) - 2);
+    }
     padHits[(size_t) chan].fetch_add (1);
     return &v;
 }
@@ -881,6 +923,7 @@ void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
                 else if (v.dir < 0 && v.pos <= lo) { v.pos = jmin (hi, 2.0 * lo - v.pos); v.dir = 1; }
                 ip = (int) v.pos;
             }
+            if (v.dir < 0 && ip < v.start) { v.active = false; break; }
             if (ip < 0 || ip + 1 >= v.end || ip + 1 >= a.getNumSamples()) { v.active = false; break; }
             const float fr = (float) (v.pos - ip);
             float l = srcL[ip] + fr * (srcL[ip + 1] - srcL[ip]);
@@ -888,7 +931,16 @@ void ChopProcessor::renderVoices (const SampleData& d, int offset, int n)
 
             // Fades an Anfang und Ende der Slice
             float g = v.gain * jmin (1.0f, (float) v.age / fadeInLen) * jmin (1.0f, (float) (v.end - v.pos) / fadeOutLen);
-            if (bounceOn) g *= jmin (1.0f, (float) (v.pos - v.start) / fadeOutLen);   // weicher Wendepunkt am Anfang
+            if (bounceOn || v.dir < 0) g *= jmin (1.0f, (float) (v.pos - v.start) / fadeOutLen);   // weicher Wendepunkt am Anfang
+            if (v.fadeMode > 0)
+            {
+                // FADE: weich ein, lang aus, bezogen auf die Laenge der Slice
+                if (v.total < 0.0) v.total = (double) (v.end - v.start) / jmax (0.01, v.step);
+                static const float inMs[4] = { 0.0f, 3.0f, 8.0f, 20.0f }, outFr[4] = { 0.0f, 0.15f, 0.35f, 0.7f };
+                const float fi = (float) sr * 0.001f * inMs[v.fadeMode];
+                const float fo = (float) v.total * outFr[v.fadeMode];
+                g *= jmin (1.0f, (float) v.age / fi) * jlimit (0.0f, 1.0f, ((float) v.total - (float) v.age) / jmax (1.0f, fo));
+            }
             // Transient Designer: Attack und Sustain als Huellkurve ab dem Anschlag
             const float t = (float) v.age * invSr;
             if (att > 0.0f) g *= 1.0f + att * std::exp (-t / 0.012f);

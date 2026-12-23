@@ -653,6 +653,10 @@ void WaveView::showViewMenu (float x)
     menu.addSectionHeader ("DISPLAY");
     menu.addItem (1, "Zoom in here");
     menu.addItem (2, "Show whole loop", zoomed());
+    menu.addSeparator();
+    menu.addSectionHeader ("SLICE");
+    menu.addItem (6, "Split this slice in 2", data != nullptr);
+    menu.addItem (7, "Split this slice in 4", data != nullptr);
     if (tr)
     {
         menu.addSeparator();
@@ -670,6 +674,11 @@ void WaveView::showViewMenu (float x)
         else if (r == 3) safe->ed.proc.unlockAllMarkers();
         else if (r == 4) safe->ed.proc.resetMarkers();
         else if (r == 5) safe->ed.proc.lockAllMarkers();
+        else if (r == 6 || r == 7)
+        {
+            const int sl = safe->sliceAt (safe->xToSample (x));
+            if (! safe->ed.proc.splitSlice (sl, r == 6 ? 2 : 4)) safe->ed.readout ("SPLIT", "not possible (max. 16 slices)");
+        }
         safe->ed.refreshAll();
     });
 }
@@ -759,6 +768,36 @@ void ChannelStrip::bind (int c)
     });
     offAtt->sendInitialUpdate();
     off.setTooltip ("Plays this pad later: each click one 16th more (0 to +3). Shift-click goes back");
+    revAtt.reset();
+    revAtt = std::make_unique<ParameterAttachment> (*ed.P (ch (c, "rev")), [this] (float v)
+    {
+        rev.getProperties().set ("on", v > 0.5f);
+        rev.repaint();
+    });
+    revAtt->sendInitialUpdate();
+    rev.setTooltip ("Plays the slice of this pad backwards");
+    rev.onClick = [this]
+    {
+        auto* p = ed.P (ch (chan, "rev"));
+        revAtt->setValueAsCompleteGesture (p->getValue() > 0.5f ? 0.0f : 1.0f);
+    };
+    fadeAtt.reset();
+    fadeAtt = std::make_unique<ParameterAttachment> (*ed.P (ch (c, "fade")), [this] (float v)
+    {
+        static const char* names[] = { "FADE", "SOFT", "MED", "LONG" };
+        const int k = jlimit (0, 3, roundToInt (v));
+        fade.setButtonText (names[k]);
+        fade.getProperties().set ("on", k != 0);
+        fade.repaint();
+    });
+    fadeAtt->sendInitialUpdate();
+    fade.setTooltip ("Softer start and a fade-out over the slice: SOFT, MED, LONG. Shift-click goes back");
+    fade.onClick = [this]
+    {
+        auto* p = ed.P (ch (chan, "fade"));
+        const int k = roundToInt (p->convertFrom0to1 (p->getValue()));
+        fadeAtt->setValueAsCompleteGesture ((float) ((k + (ModifierKeys::currentModifiers.isShiftDown() ? 3 : 1)) % 4));
+    };
     off.onClick = [this]
     {
         auto* p = ed.P (ch (chan, "off"));
@@ -796,6 +835,18 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     for (int i = 0; i < numPads; ++i)
         content.addAndMakeVisible (pads.add (new PadView (*this, i)));
     dragSlice.setTooltip ("Drag the selected slice as WAV into your DAW");
+    auto doSplit = [this] (int parts)
+    {
+        if (! proc.splitSlice (selectedSlice(), parts))
+            readout ("SPLIT", "not possible (max. 16 slices)");
+        refreshAll();
+    };
+    split2.onClick = [doSplit] { doSplit (2); };
+    split4.onClick = [doSplit] { doSplit (4); };
+    split2.setTooltip ("Cut the slice of the selected pad into 2 equal parts");
+    split4.setTooltip ("Cut the slice of the selected pad into 4 equal parts");
+    content.addAndMakeVisible (split2);
+    content.addAndMakeVisible (split4);
     dragMidi.setTooltip ("Drag a MIDI clip that plays the loop with the pads");
     dragAudio.setTooltip ("Drag the loop rendered through mixer and effects as WAV");
     dragTake.setTooltip ("Drag the last bars you played (fader moves and sends included) as WAV");
@@ -833,6 +884,8 @@ ChopEditor::ChopEditor (ChopProcessor& p)
             content.addAndMakeVisible (k);
         content.addAndMakeVisible (s->grp);
         content.addAndMakeVisible (s->off);
+        content.addAndMakeVisible (s->rev);
+        content.addAndMakeVisible (s->fade);
         content.addAndMakeVisible (s->sel);
         s->sel.onClick = [this, s] { selectPad (s->chan); };
     }
@@ -959,6 +1012,8 @@ void ChopEditor::layout()
         shiftL.setBounds (sx, sy, 30, 24);
         shiftVal.setBounds (sx + 34, sy, 70, 24);
         shiftR.setBounds (sx + 108, sy, 30, 24);
+        split4.setBounds (gx + gw - 66, sy, 66, 24);
+        split2.setBounds (gx + gw - 66 - 6 - 66, sy, 66, 24);
     }
     velKnob->setBounds (gx, by, 84, 36);
     gateLed->setBounds (gx + 88, by, 66, 18);
@@ -984,8 +1039,10 @@ void ChopEditor::layout()
             k->setBounds (x + (stripW - 42) / 2, rowY0 + row++ * rowH + 4, 42, 42);
         s->grp.setBounds (x + 2, rowY0 + 5 * rowH + 6, stripW - 4, 20);
         s->off.setBounds (x + 2, rowY0 + 5 * rowH + 30, stripW - 4, 20);
-        s->sel.setBounds (x + (stripW - 54) / 2, rowY0 + 5 * rowH + 56, 54, 24);
-        const int fy = rowY0 + 5 * rowH + 88;
+        s->rev.setBounds (x + 2, rowY0 + 5 * rowH + 54, 28, 20);
+        s->fade.setBounds (x + 32, rowY0 + 5 * rowH + 54, stripW - 34, 20);
+        s->sel.setBounds (x + (stripW - 54) / 2, rowY0 + 5 * rowH + 80, 54, 24);
+        const int fy = rowY0 + 5 * rowH + 112;
         s->vol->setBounds (x + (stripW - 44) / 2, fy, 44, mixerR.getBottom() - 12 - 20 - fy);
     }
 
@@ -1499,6 +1556,7 @@ void ChopEditor::paintContent (Graphics& g)
             g.drawText (rows[i], mixerR.getX() + 14, rowY0 + i * rowH, 50, 50, Justification::centredLeft, false);
         g.drawText ("GROUP", mixerR.getX() + 14, rowY0 + 5 * rowH + 6, 50, 20, Justification::centredLeft, false);
         g.drawText ("OFFSET", mixerR.getX() + 14, rowY0 + 5 * rowH + 30, 50, 20, Justification::centredLeft, false);
+        g.drawText ("REV/FADE", mixerR.getX() + 14, rowY0 + 5 * rowH + 54, 54, 20, Justification::centredLeft, false);
         // Trennlinien zwischen den Kanaelen
         for (int i = 1; i < 8; ++i)
         {

@@ -151,8 +151,8 @@ struct ChannelStrip
     void bind (int chan);
     std::unique_ptr<ParamKnob> color, dly, rm, gain, pitch, vol;
     juce::ComboBox grp;
-    juce::TextButton off { "OFFSET" };
-    std::unique_ptr<juce::ParameterAttachment> offAtt;
+    juce::TextButton off { "OFFSET" }, rev { "REV" }, fade { "FADE" };
+    std::unique_ptr<juce::ParameterAttachment> offAtt, revAtt, fadeAtt;
     juce::TextButton sel { "SEL" };
     std::unique_ptr<juce::ComboBoxParameterAttachment> grpAtt;
     int chan = 0;
@@ -171,7 +171,7 @@ public:
     void paint (juce::Graphics& g) override { g.fillAll (T().bgBottom); }
     void showBrowser (bool open);
     int fullW() const { return W + (proc.uiBrowser ? browserW : 0); }
-    juce::TextButton browseBtn { "LOOPS" }, shiftL { "<" }, shiftR { ">" };
+    juce::TextButton browseBtn { "LOOPS" }, shiftL { "<" }, shiftR { ">" }, split2 { "SPLIT 2" }, split4 { "SPLIT 4" };
     juce::Label shiftVal;
     std::unique_ptr<juce::ParameterAttachment> shiftAtt;
     std::unique_ptr<LoopBrowser> browser;
