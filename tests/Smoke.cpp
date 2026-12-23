@@ -720,6 +720,17 @@ int main()
         // Bild mit offenem Browser
         for (auto [id, v] : { std::pair<const char*, float> { "c2_rev", 1.0f }, { "c3_fade", 1.0f }, { "c5_fade", 3.0f }, { "c7_rev", 1.0f } })
             setp (id, v);
+        setp ("rm_all", 0.25f); setp ("c3_dly", 0.5f); setp ("c4_rm", 0.4f); setp ("c6_color", -0.4f); setp ("c8_vol", -6.0f);
+        {
+            // Bild fuer die Homepage, ohne Browser
+            p.uiBrowser = false;
+            std::unique_ptr<juce::AudioProcessorEditor> he (p.createEditor());
+            he->setSize (ChopEditor::W, ChopEditor::H);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+            auto himg = he->createComponentSnapshot (he->getLocalBounds());
+            juce::File hf ("/home/claude/chop-shots/home.png"); hf.deleteFile();
+            juce::FileOutputStream hos (hf); juce::PNGImageFormat().writeImageToStream (himg, hos);
+        }
         p.uiBrowser = true;
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
         ed->setSize (ChopEditor::W + ChopEditor::browserW, ChopEditor::H);
