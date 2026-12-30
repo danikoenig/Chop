@@ -722,7 +722,16 @@ void PadView::mouseDown (const MouseEvent& e)
 {
     ed.selectPad (index);
     const float vel = jlimit (0.3f, 1.0f, 1.0f - 0.7f * (e.position.y / (float) jmax (1, getHeight())) + 0.3f);
+    release();
     ed.proc.triggerPad (index, vel);
+    held = true;
+}
+
+void PadView::release()
+{
+    if (! held) return;
+    held = false;
+    ed.proc.releasePad (index);
 }
 
 bool PadView::isInterestedInDragSource (const SourceDetails& d) { return d.description.toString().startsWith ("slice:"); }

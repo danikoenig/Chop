@@ -1,5 +1,8 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.8.2
+- Fix: **GATE** now also works when you click a pad: the slice plays while you hold the mouse and stops when you let go. BOUNCE works with the mouse too
+
 ### New in v1.8.1
 - **MONO** next to SHIFT: every new slice fades out all others, like a REX player in mono
 

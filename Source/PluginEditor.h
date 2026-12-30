@@ -103,8 +103,10 @@ class PadView : public juce::Component, public juce::DragAndDropTarget
 {
 public:
     PadView (ChopEditor& e, int index);
+    ~PadView() override { release(); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override { release(); }
     bool isInterestedInDragSource (const SourceDetails&) override;
     void itemDragEnter (const SourceDetails&) override { hover = true; repaint(); }
     void itemDragExit (const SourceDetails&) override { hover = false; repaint(); }
@@ -112,6 +114,8 @@ public:
     float glow = 0.0f;
     int lastHits = 0;
 private:
+    void release();
+    bool held = false;   // Note-On geschickt, Note-Off steht aus
     ChopEditor& ed;
     int index;
     bool hover = false;
