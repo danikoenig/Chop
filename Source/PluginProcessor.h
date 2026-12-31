@@ -10,10 +10,12 @@
 #include "Effects.h"
 #include "LoopInfo.h"
 
+#include "KeyRange.h"
+
 namespace ChopIds
 {
     constexpr int numPads = 16;
-    constexpr int firstNote = 36;   // C1 (Ableton/Bitwig-Zaehlung) = Pad 1
+    // Pad 1 liegt auf keyRange.note() (Standard C1), alle anderen Noten wandern mit
     inline juce::String ch (int i, const char* what) { return "c" + juce::String (i + 1) + "_" + what; }
 
     struct DelayPreset { const char* name; int time; float fb, tone, ret; bool pp; };
@@ -101,6 +103,7 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
+    KeyRange keyRange;
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
@@ -152,7 +155,7 @@ public:
     void setOfflineBpm (double bpm) { forcedBpm.store (bpm); }
 
     // Snapshots (Message-Thread, ausser recall per MIDI-Note)
-    static constexpr int snapFirstNote = 60;    // C3
+    int snapFirstNote() const { return 60 + keyRange.shift(); }   // C3
     using SnapList = std::vector<ChopSnapshot>;
     std::shared_ptr<const SnapList> getSnapshots() const;
     void reloadSnapshots();

@@ -709,7 +709,7 @@ void PadView::paint (Graphics& g)
     g.setFont (ed.lnf.F (9.5f));
     auto top = getLocalBounds().reduced (9, 6).removeFromTop (12);
     g.drawText (String (index + 1), top, Justification::centredLeft, false);
-    g.drawText (MidiMessage::getMidiNoteName (firstNote + index, true, true, 3), top, Justification::centredRight, false);
+    g.drawText (MidiMessage::getMidiNoteName (ed.proc.keyRange.note() + index, true, true, 3), top, Justification::centredRight, false);
 
     int slice = -1;
     if (auto d = ed.proc.getData()) slice = d->padSlice[(size_t) index];
@@ -880,7 +880,6 @@ ChopEditor::ChopEditor (ChopProcessor& p)
     content.addAndMakeVisible (bankA);
     content.addAndMakeVisible (bankB);
     snapBtn.onClick = [this] { showSnapMenu(); };
-    snapBtn.setTooltip ("Grooves and your own mixer snapshots. Also on MIDI notes from C3");
     content.addAndMakeVisible (snapBtn);
     depthKnob = std::make_unique<ParamKnob> (*this, "DEPTH", true, true);
     depthKnob->side = true;
@@ -1119,10 +1118,13 @@ void ChopEditor::showSettings()
     m.addSeparator();
     m.addSectionHeader ("DRAG AUDIO");
     m.addItem (50, "Fold delay and room tails into the loop", true, proc.uiFoldTail);
+    m.addSeparator();
+    proc.keyRange.addTo (m, "Pad 1", &lnf);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (menuBtn).withMinimumWidth (190),
                      [safe = Component::SafePointer<ChopEditor> (this)] (int r)
     {
         if (safe == nullptr || r <= 0) return;
+        if (const auto t = safe->proc.keyRange.handle (r, "Pad 1"); t.isNotEmpty()) { safe->readout ("KEYBOARD RANGE", t); return; }
         if (r == 50) safe->proc.uiFoldTail = ! safe->proc.uiFoldTail;
         else if (r == 60) { safe->proc.initAll(); safe->selSlice = 0; safe->undoMode = false; safe->refreshAll(); safe->repaint(); }
         else safe->setParam ("theme", (float) (r - 1));
@@ -1247,7 +1249,7 @@ void ChopEditor::showSnapMenu()
         PopupMenu::Item it ((*l)[(size_t) i].name);
         it.itemID = i + 1;
         it.isTicked = i == cs;
-        it.shortcutKeyDescription = MidiMessage::getMidiNoteName (ChopProcessor::snapFirstNote + i, true, true, 3);
+        it.shortcutKeyDescription = MidiMessage::getMidiNoteName (proc.snapFirstNote() + i, true, true, 3);
         m.addItem (it);
     };
     m.addSectionHeader ("GROOVES");
@@ -1405,6 +1407,14 @@ void ChopEditor::timerCallback()
 {
     const int th = roundToInt (proc.apvts.getRawParameterValue ("theme")->load());
     if (th != themeIdx) applyTheme (th);
+    if (const int kb = proc.keyRange.note(); kb != lastKeyBase)
+    {
+        if (lastKeyBase >= 0) readout ("KEYBOARD RANGE", "PAD 1 ON " + KeyRange::name (kb));
+        lastKeyBase = kb;
+        snapBtn.setTooltip ("Grooves and your own mixer snapshots. Also on MIDI notes from " + KeyRange::name (proc.snapFirstNote()));
+        for (auto* p : pads) p->repaint();
+    }
+    if (proc.keyRange.isLearning()) readout ("KEYBOARD RANGE", "PRESS THE KEY FOR PAD 1");
     if (proc.dataVersion.load() != lastVersion) refreshAll();
 
     for (int i = 0; i < numPads; ++i)

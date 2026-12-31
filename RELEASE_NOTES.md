@@ -1,5 +1,10 @@
 Free slicer sampler plug-in for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.9.0
+- **KEYBOARD RANGE** in the menu (three lines, top right): puts pad 1 on C0, C1, C2, C3 or C4, so small keyboards reach the pads without octave buttons. Snapshots move along, DRAG MIDI too
+- **Learn**: press the lowest key of your keyboard and it lands there
+- **Start new instances on** remembers your choice for KEEPER, CHOP, CHOPPER and Repetitor. C1 stays the standard, older projects play as before
+
 ### New in v1.8.2
 - Fix: **GATE** now also works when you click a pad: the slice plays while you hold the mouse and stops when you let go. BOUNCE works with the mouse too
 

@@ -841,13 +841,13 @@ void ChopProcessor::timerCallback()
 void ChopProcessor::triggerPad (int pad, float velocity)
 {
     SpinLock::ScopedLockType sl (uiMidiLock);
-    uiMidi.addEvent (MidiMessage::noteOn (1, firstNote + pad, velocity), 0);
+    uiMidi.addEvent (MidiMessage::noteOn (1, keyRange.note() + pad, velocity), 0);
 }
 
 void ChopProcessor::releasePad (int pad)
 {
     SpinLock::ScopedLockType sl (uiMidiLock);
-    uiMidi.addEvent (MidiMessage::noteOff (1, firstNote + pad), 0);
+    uiMidi.addEvent (MidiMessage::noteOff (1, keyRange.note() + pad), 0);
 }
 
 void ChopProcessor::previewSlice (int slice) { previewStopRequest.store (false); previewRequest.store (slice); }
@@ -1043,6 +1043,7 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     }
 
     {
+        keyRange.process (midi);   // vor den Mausklicks auf Pads
         SpinLock::ScopedTryLockType sl (uiMidiLock);
         if (sl.isLocked() && ! uiMidi.isEmpty())
         {
@@ -1061,7 +1062,7 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
-        const int pn = m.getNoteNumber() - firstNote;
+        const int pn = m.getNoteNumber() - keyRange.note();
         if (liveOffset && m.isNoteOnOrOff() && isPositiveAndBelow (pn, numPads))
             if (const int o = roundToInt (pOff[(size_t) pn]->load()); o > 0)
             {
@@ -1111,9 +1112,9 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
             continue;
         }
         if (! m.isNoteOn()) continue;
-        if (m.getNoteNumber() >= snapFirstNote)   // Snapshot per MIDI-Note
+        if (m.getNoteNumber() >= snapFirstNote())   // Snapshot per MIDI-Note
         {
-            const int si = m.getNoteNumber() - snapFirstNote;
+            const int si = m.getNoteNumber() - snapFirstNote();
             if (snapsAudio != nullptr && si < (int) snapsAudio->size())
             {
                 renderTo (jlimit (0, n, meta.samplePosition));
@@ -1121,7 +1122,7 @@ void ChopProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
             }
             continue;
         }
-        const int pad = m.getNoteNumber() - firstNote;
+        const int pad = m.getNoteNumber() - keyRange.note();
         if (! isPositiveAndBelow (pad, numPads)) continue;
         renderTo (jlimit (0, n, meta.samplePosition));
         if (ready)
@@ -1324,8 +1325,8 @@ File ChopProcessor::exportMidi()
         if (t0 < 0.0) t0 += loopT;
         t0 = std::round (t0);
         const double t1 = jmin (loopT, t0 + dur);
-        seq.addEvent (MidiMessage::noteOn (1, firstNote + pad, (uint8) 100), t0);
-        seq.addEvent (MidiMessage::noteOff (1, firstNote + pad), jmax (t0 + 1.0, t1 - 1.0));
+        seq.addEvent (MidiMessage::noteOn (1, keyRange.note() + pad, (uint8) 100), t0);
+        seq.addEvent (MidiMessage::noteOff (1, keyRange.note() + pad), jmax (t0 + 1.0, t1 - 1.0));
     }
     seq.updateMatchedPairs();
     MidiFile mf;
@@ -1405,7 +1406,7 @@ File ChopProcessor::exportRender()
         midi.clear();
         if (pos < loopLen)
             for (auto& [t, pad] : notes)
-                if (t >= pos && t < pos + n) midi.addEvent (MidiMessage::noteOn (1, firstNote + pad, (uint8) 127), t - pos);
+                if (t >= pos && t < pos + n) midi.addEvent (MidiMessage::noteOn (1, keyRange.note() + pad, (uint8) 127), t - pos);
         AudioBuffer<float> view (buf.getArrayOfWritePointers(), 2, n);
         off.processBlock (view, midi);
         for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, view, c, 0, n);
@@ -1508,6 +1509,7 @@ void ChopProcessor::getStateInformation (MemoryBlock& destData)
     }
     ValueTree ui ("UI");
     ui.setProperty ("bank", uiBank, nullptr);
+    ui.setProperty ("keyBase", keyRange.note(), nullptr);
     ui.setProperty ("dlPreset", uiDelayPreset, nullptr);
     ui.setProperty ("rmPreset", uiRoomPreset, nullptr);
     ui.setProperty ("pad", uiSelectedPad, nullptr);
@@ -1538,6 +1540,7 @@ void ChopProcessor::setStateInformation (const void* bytes, int size)
         apvts.replaceState (state);
     }
 
+    keyRange.set (ui.getProperty ("keyBase", KeyRange::standard));
     if (ui.isValid())
     {
         uiBank = ui.getProperty ("bank", 0);

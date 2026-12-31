@@ -375,7 +375,7 @@ int main()
 
         // per MIDI-Note: SHUFFLE (Index 3) auf D#3
         AudioBuffer<float> o (2, 512);
-        MidiBuffer mm; mm.addEvent (MidiMessage::noteOn (1, ChopProcessor::snapFirstNote + 3, (uint8) 100), 10);
+        MidiBuffer mm; mm.addEvent (MidiMessage::noteOn (1, 60 + 3, (uint8) 100), 10);
         g.processBlock (o, mm);
         check (g.currentSnap.load() == 3 && near (real ("c2_vol"), -5.0f), "Snapshot per MIDI-Note");
         MemoryBlock st; g.getStateInformation (st);
@@ -756,6 +756,24 @@ int main()
         juce::FileOutputStream os (sf); juce::PNGImageFormat().writeImageToStream (img, os);
     }
 
+    // KEYBOARD RANGE: Standard, Learn, Speichern, alte Projekte
+    {
+        const File df = KeyRange::defaultFile(); const String had = df.existsAsFile() ? df.loadFileAsString() : String(); df.deleteFile();
+        auto hits = [] (ChopProcessor& x) { int h = 0; for (int i = 0; i < 16; ++i) h += x.padHits[(size_t) i].load() << i; return h; };
+        auto one = [] (ChopProcessor& x, int n) { AudioBuffer<float> b (2, 512); MidiBuffer m; m.addEvent (MidiMessage::noteOn (1, n, 1.0f), 0); b.clear(); x.processBlock (b, m); };
+        ChopProcessor q; q.setPlayConfigDetails (0, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512); q.loadFile (loop);
+        one (q, 36); check (hits (q) == 1, "KEYBOARD RANGE: Standard C1");
+        q.keyRange.set (60); int h0 = hits (q); one (q, 60); one (q, 36); check (hits (q) - h0 == 1, "KEYBOARD RANGE: Pad 1 auf C3, C1 stumm");
+        h0 = hits (q); q.triggerPad (2, 1.0f); one (q, 0); check (hits (q) - h0 == 4, "KEYBOARD RANGE: Maus spielt weiter das richtige Pad");
+        MemoryBlock st; q.getStateInformation (st); { ChopProcessor w; w.setStateInformation (st.getData(), (int) st.getSize()); check (w.keyRange.note() == 60, "KEYBOARD RANGE: im Projekt gespeichert"); }
+        q.keyRange.handle (9005, "Pad 1"); q.triggerPad (0, 1.0f); one (q, 53); check (q.keyRange.note() == 53 && ! q.keyRange.isLearning(), "KEYBOARD RANGE: Learn nimmt die Taste, nicht die Maus");
+        q.keyRange.set (36);
+        { q.keyRange.set (48); one (q, 60); const int a = q.currentSnap.load(); one (q, 72 + 3); check (a < 0 && q.currentSnap.load() == 3, "KEYBOARD RANGE: Snapshots wandern mit"); q.keyRange.set (36); }
+        KeyRange::writeDefault (60); { ChopProcessor w; check (w.keyRange.note() == 60, "KEYBOARD RANGE: neue Instanz startet mit dem Standard");
+            auto xml = AudioProcessor::getXmlFromBinary (st.getData(), (int) st.getSize()); if (auto* u = xml->getChildByName ("UI")) u->removeAttribute ("keyBase");
+            MemoryBlock old; AudioProcessor::copyXmlToBinary (*xml, old); w.setStateInformation (old.getData(), (int) old.getSize()); check (w.keyRange.note() == 36, "KEYBOARD RANGE: altes Projekt bleibt auf C1"); }
+        if (had.isNotEmpty()) df.replaceWithText (had); else df.deleteFile();
+    }
     std::printf (fails == 0 ? "\nALLE TESTS OK\n" : "\n%d FEHLER\n", fails);
     return fails;
 }
